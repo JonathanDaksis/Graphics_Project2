@@ -1,0 +1,32 @@
+# Build output
+build/
+out/
+cmake-build-*/
+bin/
+obj/
+x64/
+Debug/
+Release/
+*.exe
+*.obj.tmp
+*.pdb
+*.ilk
+*.lib
+*.dll
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Course handout (everyone has it already)
+DMET502_Project_2.pdf
+
+# Course lab materials (everyone has them already)
+Sources/
