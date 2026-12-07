@@ -33,3 +33,14 @@ Sources/
 
 # Local copies of dependency zips (see CMakeLists.txt)
 deps-cache/
+
+# Big test models for the sandbox (copy them from the Lab 4 zip)
+sandbox/assets/
+
+# Raw model downloads (huge; the cleaned-up copies go in assets/)
+Objects/
+
+# Prepared Scene 1 models: not in git (office chair license forbids redistribution;
+# ~49 MB). Shared separately; see MEMBER_B_PLAN.md.
+assets/scene1/*
+!assets/scene1/.gitkeep

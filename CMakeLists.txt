@@ -79,11 +79,12 @@ add_executable(b_sandbox
 
 target_include_directories(b_sandbox PRIVATE
   src
+  sandbox   # for lab4/model.h, the stand-in model loader
   external/glad/include
   external/stb
 )
 
-target_link_libraries(b_sandbox PRIVATE glfw glm_headers)
+target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp)
 
 # Lets the code find shaders/ and assets/ no matter which folder it runs from.
 target_compile_definitions(b_sandbox PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
