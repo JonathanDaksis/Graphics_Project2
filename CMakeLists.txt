@@ -46,6 +46,32 @@ FetchContent_MakeAvailable(glm)
 add_library(glm_headers INTERFACE)
 target_include_directories(glm_headers INTERFACE ${CMAKE_BINARY_DIR}/_deps/glm-src)
 
+# ---- Assimp: loads .obj / .fbx / .gltf models ----
+# Static library with only the importers we use, so it builds faster
+# (settings follow the CameraTransformVisualization CMakeLists).
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
+set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
+set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_INJECT_DEBUG_POSTFIX OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
+foreach(fmt OBJ FBX GLTF)
+  set(ASSIMP_BUILD_${fmt}_IMPORTER ON CACHE BOOL "" FORCE)
+endforeach()
+dep_url(ASSIMP_URL assimp-6.0.2.zip https://github.com/assimp/assimp/archive/refs/tags/v6.0.2.zip)
+FetchContent_Declare(
+  assimp
+  URL ${ASSIMP_URL}
+  URL_HASH SHA256=699b455b92ce2b6b39aa06a957e59f9d83e8652c8b51364e811660a4acb9ee49
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(assimp)
+
 # ---- Member B sandbox: test shaders and lights without waiting for main.cpp ----
 add_executable(b_sandbox
   sandbox/b_main.cpp
@@ -54,11 +80,12 @@ add_executable(b_sandbox
 
 target_include_directories(b_sandbox PRIVATE
   src
+  sandbox   # for lab4/model.h, the stand-in model loader
   external/glad/include
   external/stb
 )
 
-target_link_libraries(b_sandbox PRIVATE glfw glm_headers)
+target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp)
 
 # Lets the code find shaders/ and assets/ no matter which folder it runs from.
 target_compile_definitions(b_sandbox PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
