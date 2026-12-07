@@ -20,11 +20,12 @@ static std::unordered_map<std::string, unsigned int>& cache()
     return textures;
 }
 
-// Uploads pixels to a new texture with mipmaps. channels is 1, 3 or 4.
+// Uploads pixels to a new texture with mipmaps. channels is 1 (grey), 2 (grey + alpha), 3 or 4.
 static unsigned int upload(const unsigned char* pixels, int width, int height, int channels, bool repeat)
 {
     GLenum format = GL_RGB;
     if (channels == 1)      format = GL_RED;
+    else if (channels == 2) format = GL_RG;
     else if (channels == 3) format = GL_RGB;
     else if (channels == 4) format = GL_RGBA;
 
@@ -37,10 +38,16 @@ static unsigned int upload(const unsigned char* pixels, int width, int height, i
     glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, pixels);
     glGenerateMipmap(GL_TEXTURE_2D);
 
-    // A one-channel image is grey: copy red into green and blue so it isn't drawn red.
+    // Grey images: copy red into green and blue so they aren't drawn red (and, for
+    // grey + alpha, read alpha from the second channel).
     if (channels == 1)
     {
         GLint swizzle[] = { GL_RED, GL_RED, GL_RED, GL_ONE };
+        glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    }
+    else if (channels == 2)
+    {
+        GLint swizzle[] = { GL_RED, GL_RED, GL_RED, GL_GREEN };
         glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
     }
 

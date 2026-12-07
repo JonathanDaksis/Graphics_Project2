@@ -154,16 +154,17 @@ Write the exact file name of every model as soon as you pick it.
 | 1 | Bedside table | | | |
 | 1 | Visitor chair | | | |
 | 1 | Wall clock | | | |
-| 2 | Body drawer unit | | | |
-| 2 | Covered body on gurney | | | |
-| 2 | Surgical lamp | | | |
-| 2 | X-ray lightbox | | | |
-| 2 | Autopsy table | | | |
-| 2 | Instrument tray | | | |
-| 2 | Steel sink | | | |
-| 2 | Weighing scale | | | |
-| 2 | Storage shelf | | | |
-| 2 | Mop and bucket | | | |
+| 2 | Body drawer unit | `morgue_fridge/model.glb` | [Morgue Refrigerator. Dead - 16MB](https://sketchfab.com/3d-models/morgue-refrigerator-dead-16mb-03c635cac5484a7785a5fc93eba05b15) | Yes |
+| 2 | Covered body | `covered_body/model.glb` | [Low Poly Dead Body Covered Game Ready](https://sketchfab.com/3d-models/low-poly-dead-body-covered-game-ready-1e6ae13f6c2e46429eaca4d22d8bdbaa) | Yes |
+| 2 | Surgical lamp (hanging ceiling lamp) | `hanging_lamp/model.glb` | [Bar Ceiling Light - 2048px²](https://sketchfab.com/3d-models/bar-ceiling-light-2048px2-2ba27702aabe4d37822956a2b7bf43d8) | Yes |
+| 2 | X-ray lightbox | `xray_viewer/scene.gltf` | [Medical X-ray Image Viewer - 200 Uploads!](https://sketchfab.com/3d-models/medical-x-ray-image-viewer-200-uploads-1caaa90f0e6b48d08109e517ddd8aab0) | Yes |
+| 2 | Autopsy table | `autopsy_table/model.glb` | [Autopsy Table](https://sketchfab.com/3d-models/autopsy-table-2b78c3b10ac24fe3a61c58803d2b6aa0) | Yes |
+| 2 | Instrument tray (medical cart) | `medical_cart/model.glb` | [Medical Cart](https://sketchfab.com/3d-models/medical-cart-2a0a574f9e374702af8c415fce296f45) | Yes |
+| 2 | Steel sink | `metal_sink/scene.gltf` | [Filthy Metal Sink - 4096px²](https://sketchfab.com/3d-models/filthy-metal-sink-4096px2-dcd2b91f54014e95bd488e12f0d54d61) | Yes |
+| 2 | Weighing scale | `weighing_scale/model.glb` | [Scales "ТЮМЕНЬ" USSR](https://sketchfab.com/3d-models/scales-ussr-9c60332ace274bd290fbc2bb3e64f992) | Yes |
+| 2 | Storage shelf | `steel_shelf/model.glb` | [Stainless Steel Shelving Restaurant Equipment](https://sketchfab.com/3d-models/stainless-steel-shelving-restaurant-equipment-01addf6c21304a26a9634cbf725230ef) | Yes |
+| 2 | Gurney (under the covered body) | `gurney/model.glb` | [Game Prop: Mental Asylum Gurney](https://sketchfab.com/3d-models/game-prop-mental-asylum-gurney-43736bb6a0b64fe8a824542bdbace6bc) | Yes |
+| 2 | Mop and bucket (cleaning cart) | `cleaning_cart/model.glb` | [Cleaning Cart](https://sketchfab.com/3d-models/cleaning-cart-ced9dec64e66451fb2ccedee1fddeaa9) | Yes |
 
 If a model cannot be found with good textures, swap it for another realistic hospital object, update this table and tell the team.
 
