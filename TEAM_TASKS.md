@@ -1,6 +1,8 @@
-# Team Tasks: Abandoned Hospital
+ # Team Tasks: Abandoned Hospital
 
 Each member owns one slice of the project and one set of folders. The only thing we share is `src/Contract.h`. Read `THEME_AND_SCENES.md` for the theme, the scene contents and the key bindings.
+
+**Team split overview (shared doc):** https://claude.ai/artifact/UC3Va3dopAzqYuVdSRwcjE
 
 > The project rules say **AI is strictly not allowed**. Everyone writes their own code.
 
