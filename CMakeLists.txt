@@ -37,10 +37,14 @@ FetchContent_Declare(
   URL ${GLM_URL}
   URL_HASH SHA256=9a995de4da09723bd33ef194e6b79818950e5a8f2e154792f02e4615277cfb8d
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  # Unpack into .../glm-src/glm so that #include <glm/glm.hpp> works.
+  SOURCE_DIR ${CMAKE_BINARY_DIR}/_deps/glm-src/glm
+  # Headers only: don't build GLM's own CMake project.
+  SOURCE_SUBDIR do-not-build
 )
 FetchContent_MakeAvailable(glm)
 add_library(glm_headers INTERFACE)
-target_include_directories(glm_headers INTERFACE ${glm_SOURCE_DIR})
+target_include_directories(glm_headers INTERFACE ${CMAKE_BINARY_DIR}/_deps/glm-src)
 
 # ---- Member B sandbox: test shaders and lights without waiting for main.cpp ----
 add_executable(b_sandbox
