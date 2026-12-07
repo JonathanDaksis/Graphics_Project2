@@ -1,146 +1,190 @@
-# Member B Plan: Lighting & Scene 1 (Patient Ward)
+# Member B Plan: Lights + Patient Ward
 
-**You own:** `src/render/`, `shaders/`, `src/scenes/scene1/`, `assets/scene1/`
-**Deadline:** Sat Dec 12, 11:59 PM (team target: 6 PM). **Feature freeze:** Thu Dec 10.
-**Rule:** write all code yourself. The spec bans AI-written code.
+**Your job in one sentence:** make the game's lighting (3 lights, in your own shaders) and build Scene 1, the Patient Ward (room, 10 models, 4 interactive objects).
 
-Your three sources, and what each is good for:
+**Your folders:** `src/render/`, `shaders/`, `src/scenes/scene1/`, `assets/scene1/`
+**Deadlines:** feature freeze **Thu Dec 10 night**, submit **Sat Dec 12** (team target 6 PM).
 
-| Source | Use it for |
+---
+
+## 1. Your 3 sources: where to look for what
+
+| I need to... | Look here |
 |---|---|
-| `Sources/` Lab 4 template (`shader.h`, `mesh.h`, `model.h`, `model.vert/.frag`, `main.cpp`) | Loading `.obj`/`.fbx` models with Assimp, the file-based `Shader` class, placing a model with its own model matrix |
-| `Sources/` Lab 5 template (`1_colors.cpp` … `6_multiple_lights.cpp`) + Lab 5 Manual PDF | All lighting: Phong, light structs, directional / point / spot, multiple lights in one shader, animated light colour |
-| `Sources/` Lab 3 notes + `Lab4Camera.cpp` | Transformations (translate/rotate/scale order) and the camera (`camera.Position`, `camera.Front` for the flashlight) |
-| learnopengl.com | The same chapters in more depth: *Lighting → Basic Lighting, Materials, Lighting maps, Light casters, Multiple lights*; *Model Loading → Assimp, Mesh, Model*; *Getting started → Transformations, Textures* |
-| github.com/abdlrhman08/CameraTransformVisualization | `CMakeLists.txt` (fetches GLFW, GLM and Assimp automatically, so all 3 laptops build the same way); `uTint` / `uTintAmount` colour-tint idea in `Renderer.cpp`; the `fit` matrix in `Model.h` that centres and scales any model into a 1×1×1 box (fixes downloaded models with crazy sizes) |
+| Load a shader from `.vert` / `.frag` files | Lab 4 template → `shader.h` |
+| Load a model + its textures | Lab 4 template → `model.h`, `mesh.h`, `main.cpp` · Lab 4 Manual PDF · learnopengl *Model Loading* |
+| Understand Phong lighting | Lab 5 Manual §2 · learnopengl *Lighting → Basic Lighting* |
+| Directional / point / spot light | Lab 5 Manual §5 · `5_1`, `5_2`, `5_3_light_casters_*.cpp` · learnopengl *Light casters* |
+| All 3 lights in one shader | Lab 5 → `6_multiple_lights.cpp` (your main reference) · learnopengl *Multiple lights* |
+| Animate a light's colour | Lab 5 Manual §3 (`sin(glfwGetTime())` per colour channel) · `3_materials.cpp` |
+| Draw a little "lamp" cube | Lab 5 → `1_colors.cpp` (white lamp shader) |
+| Textures that repeat on the floor | Lab 5 Manual "Textures recap" (`GL_REPEAT`) · learnopengl *Textures* |
+| Blend a colour over an object | Lab 3 Notes p.7 (`mix(color, highlight, amount)`) · reference repo `uTint` / `uTintAmount` in `src/Renderer.cpp` |
+| One key press = one action | Lab 3 Notes p.5 (key callback) · `Lab4Camera.cpp` `keyCallback` (`if (action != GLFW_PRESS) return;`) |
+| Translate / rotate / scale order | learnopengl *Transformations* · reference repo README ("Object → Rotate → Translate means M = T * R") |
+| Shrink a huge downloaded model to a known size | reference repo `src/Model.cpp` lines ~139–142 (the `fit` matrix) |
+| A build that works on all 3 laptops | reference repo `CMakeLists.txt` (fetches GLFW, GLM, Assimp) |
 
 ---
 
-## Day 1: Mon Dec 7 (today). Shader + first lit model
+## 2. Settle 4 things with the team today
 
-**Goal by tonight:** a downloaded model on screen, textured and lit by one light, and the uniform names posted to the team.
+These affect A and C too, so agree on them before you write much code.
 
-1. **Agree the build setup with Member A** (30 min, today). Two options:
-   - Lab 4 Visual Studio template (`Template.sln` + `vcpkg.json` for Assimp). Everyone already built it in the lab.
-   - CMake with FetchContent, copying the GLFW / GLM / Assimp blocks from the reference repo's `CMakeLists.txt`. Nobody has to copy `.lib`/`.dll` files around.
-
-   Pick one and stick to it. The CMake one is less likely to break on a teammate's laptop.
-
-2. **Shader class** → `src/render/Shader.h`
-   - Start from the Lab 4 `shader.h` (loads `.vert`/`.frag` **files**). Lab 5's version takes strings; files are better here because the shaders live in `shaders/`.
-   - Keep `use`, `setBool`, `setInt`, `setFloat`, `setVec3`, `setMat4` and the compile-error printing.
-
-3. **Lit model shader** → `shaders/lit.vert`, `shaders/lit.frag`
-   - Vertex shader: Lab 5 `lightingVS` in `6_multiple_lights.cpp` (outputs `FragPos`, `Normal` with the normal matrix, `TexCoords`).
-   - Fragment shader: Lab 5 `lightingFS`, **with two changes**:
-     - Sample colour from `texture_diffuse1` (the name Lab 4's `mesh.h` binds) instead of `material.diffuse`.
-     - Most downloaded models have **no specular map**. Replace `texture(material.specular, ...)` with a `float specularStrength` uniform (for example 0.3).
-   - Use `#version 330 core`. The spec only requires 3.3, and some laptops may not support 4.3.
-
-4. **Test it:** in a throwaway `main.cpp` (or A's skeleton when it's pushed), load the Lab 4 backpack model with your shader and one directional light.
-
-5. **Post the uniform names to the team.** Suggest the names the labs already use, so nobody has to rename anything:
-   `model`, `view`, `projection`, `viewPos`, `texture_diffuse1`, `tint`, `specularStrength`, `dirLight.*`, `pointLight.*`, `spotLight.*`.
-   (TEAM_TASKS.md wrote `uModel` etc.; get A and C to agree to the lab names instead and update `Contract.h`.)
-
-6. **Start the model hunt** for Scene 1 (list in `THEME_AND_SCENES.md` §3.2). Fill the shared model list as you go. Check each one shows its texture before keeping it.
+1. **Uniform names.** `TEAM_TASKS.md` says `uModel`, `uView`... but every lab uses `model`, `view`, `projection`, `viewPos`. **Suggest the lab names** so nobody renames anything.
+2. **Texture name.** Lab 4's `mesh.h` sets the sampler called **`material.texture_diffuse1`**, but Lab 4's `model.frag` declares plain `texture_diffuse1`. (It only works because both default to texture unit 0.) Agree with C on one name and use it in your shader.
+3. **GLSL version.** The labs use `#version 430 core`; the project only needs 3.3. **Use `#version 330 core`** so it runs on every laptop. Nothing in the lab shaders needs 4.3.
+4. **Keys.** GLFW allows only **one** key callback per window, and A owns it. Ask A to call your function from it, for example `Lights::onKey(key)`, for I / O / P / L.
 
 ---
 
-## Day 2: Tue Dec 8. All three lights + keys
+## 3. Day by day
 
-**Goal:** every light type clearly visible on textured models, with keyboard control.
+### Day 1: Mon Dec 7. One lit, textured model on screen
 
-1. **Three light structs in `lit.frag`**, one function each, results added (Lab 5 `6_multiple_lights.cpp`, *learnopengl → Multiple lights*):
-   - `DirLight` → moonlight.
-   - `PointLight` → the ward's ceiling lamp. Lab 5 uses an array of 4; you need **1** (change `NR_POINT_LIGHTS` or drop the array).
-   - `SpotLight` → the flashlight (Lab 5 `5_3_light_casters_spot.cpp`: position = `camera.Position`, direction = `camera.Front`, soft edge with `cutOff` 12.5° / `outerCutOff` 17.5°).
-   - Add a `float intensity` to each struct and multiply that light's result by it.
-   - Attenuation: pick constants from the table on *learnopengl → Light casters* for about a 32 m range (constant 1.0, linear 0.14, quadratic 0.07), since the ward is 16 m long.
-   - Multiply the final colour by `tint` (white by default). The interactions use it for colour changes.
+- [ ] **Shader class** → `src/render/Shader.h`
+  Base it on Lab 4 `shader.h` (it reads files). Keep `use`, `setBool/Int/Float/Vec3/Mat4`, and the error printing.
+- [ ] **Shaders** → `shaders/lit.vert` and `shaders/lit.frag`
+  - Vertex shader: Lab 5 `lightingVS` (sends `FragPos`, `Normal`, `TexCoords`).
+  - Fragment shader: start with **one directional light** only (Lab 5 `CalcDirLight`).
+  - Change 1: read colour from the model's texture (the name you agreed in step 2.2).
+  - Change 2: most downloaded models have **no specular map**. Use a `float specularStrength` uniform (around 0.3) instead of `texture(material.specular, ...)`.
+- [ ] **Test:** load the Lab 4 backpack with your shader. It should be textured and shaded.
+- [ ] **Tell the team** the uniform names. Add them as comments in `Contract.h`.
+- [ ] **Model hunt:** start finding the 10 Ward models (`THEME_AND_SCENES.md` §3.2). Write each one in the shared table (§5) as soon as you pick it.
 
-2. **Lights module** → `src/render/Lights.h/.cpp`
-   - Each frame: read `scene->lights()` (directional direction + colour, point position + colour) and the `FrameContext` (`camPos`, `camFront`, `time`, `horror`), then set every uniform.
-   - Draw a small marker at the point light's position so it's obvious where the light is (Lab 5 `1_colors.cpp` lamp-cube shader that always outputs white). Better: put it inside the ceiling lamp model.
-
-3. **Keys**
-   - `I` / `O` / `P`: cycle directional / point / spot intensity (for example 0.0 → 0.3 → 0.7 → 1.0). Use key-release detection so one press = one step.
-   - `L`: toggle an automatic light animation. Lab 5 Manual §3 (Materials) animates colour with `sin(glfwGetTime())` at a different speed per channel (2.0, 0.7, 1.3). Apply that idea to the point light, or make it pulse.
-
-4. **Test each light on its own:** turn the other two to 0 and check the effect is clearly visible on the textured models. The spec requires each light to be clearly visible.
+**Done when:** the backpack is lit from one side and darker on the other.
 
 ---
 
-## Day 2–3: Tue–Wed Dec 8–9. Build Scene 1 (Patient Ward)
+### Day 2: Tue Dec 8. All 3 lights + keys
 
-Spec: `THEME_AND_SCENES.md` §3. Class `Scene1Ward : public Scene` in `src/scenes/scene1/`.
+- [ ] **Add the point light and spotlight** to `lit.frag`, copying the structure of Lab 5 `6_multiple_lights.cpp`:
+  one function per light, results added together.
+  - You need **1 point light**, not 4: remove the array and the loop.
+  - Give every light struct a `float intensity` and multiply that light's result by it.
+  - Point light attenuation: use the Lab 5 table row for range 50: `1.0, 0.09, 0.032`. It suits a 16 m room.
+  - Spotlight soft edge: `cutOff = cos(12.5°)`, `outerCutOff = cos(17.5°)` (Lab 5 `5_3`).
+- [ ] **Colour tint for interactions:** add `uniform vec3 tint;` and `uniform float tintAmount;`, then at the end: `result = mix(result, tint, tintAmount);`
+  `tintAmount = 0` means normal colour. (Same idea as the Lab 3 highlight and the reference repo's `uTint`.)
+- [ ] **Lights module** → `src/render/Lights.h/.cpp`. One function called every frame that sets all light uniforms from:
+  - `scene->lights()`: moon direction + colour, lamp position + colour
+  - the `FrameContext`: `camPos`, `camFront` (the flashlight), `time`, `horror`
+- [ ] **Flashlight:** `spotLight.position = camPos`, `spotLight.direction = camFront`, updated **every frame**.
+- [ ] **Lamp marker:** draw a small white cube at the point light (Lab 5 `1_colors.cpp` lamp shader), or put it inside the ceiling lamp model.
+- [ ] **Keys:**
+  - `I` / `O` / `P`: cycle directional / point / spot intensity, e.g. `0.0 → 0.3 → 0.7 → 1.0 → 0.0`
+  - `L`: toggle auto effect: point light colour changes with `sin(time)` at speeds 2.0, 0.7, 1.3 per channel (Lab 5 Manual §3)
 
-1. **Room shell**
-   - Floor: a textured quad (reuse the Lab 5 cube vertex layout: position, normal, texcoord). Make the texture repeat across 16 × 10 m by setting `GL_REPEAT` and using texcoords bigger than 1 (Lab 5 Manual, *Textures recap → Wrapping*).
-   - 4 walls the same way, with a peeling-paint texture.
-   - Ceiling optional.
-
-2. **Load and place 10 models**
-   - Load with C's `Model` class. If it isn't pushed yet, use the Lab 4 `model.h`/`mesh.h` directly; it's the same thing.
-   - In Blender, before exporting: apply scale, origin at bottom-centre, real-world size. If a model still has a strange size, use the reference repo's `fit` idea: compute the model's bounding box and scale it to a known size.
-   - Each model gets its own matrix: `translate * rotate * scale` (Lab 4 `main.cpp` render loop; *learnopengl → Transformations* explains why the order matters).
-   - Lay them out like a real ward: beds against the back wall, IV stand and monitor beside a bed, cabinet in the nurse's corner, clock on the wall.
-
-3. **Scene data**
-   - `bounds()`: the inside of the walls minus about 0.3 m.
-   - `spawnPoint()`: by the door, about `(0, 0, 4)`.
-   - `lights()`: cold blue moonlight direction, warm yellow ceiling lamp over the beds.
-
-4. **4 interactive objects** (each a class deriving from `Interactable`). Each has `position`, `range`, `maxAngleDeg`, `focusCamPos`, `focusCamTarget`, `duration` (values in `THEME_AND_SCENES.md` §3.3).
-   - Use a small timer: `start()` sets `t = 0` and `active = true`; `update(dt)` advances `t` and computes the animation from `t`; `reset()` puts every value back to its starting value.
-   - **Wheelchair (translation):** offset along its forward axis, for example `1.5 * sin(t * speed)`, clamped to go out and back.
-   - **Ceiling fan (rotation):** `angle += spinSpeed * dt` around Y; spin speed rises then falls.
-   - **Heart monitor (colour):** set `tint` from green to red with `mix()` and a pulse from `sin(t)`. Set the tint back to white after drawing it.
-   - **Medicine cabinet door (rotation about a hinge):** you must rotate around the hinge, not the door's centre: `translate(hinge) * rotate(angle, Y) * translate(-hinge)`. *learnopengl → Transformations* and Lab 3 notes cover combining transforms. The door must be a **separate mesh**: split it in Blender and export the door as its own file.
-
-5. **Horror object motion** (in `update()` when `horror` is true; `THEME_AND_SCENES.md` §3.5): wheelchair creeps slowly, fan turns slowly and unevenly, monitor flashes red every few seconds, privacy screen sways (small rotation with `sin(time)`). When horror turns off, return them to their normal state.
+**Done when:** you turn two lights to 0 and the third is still clearly visible. Do this for each light.
 
 ---
 
-## Day 3: Wed Dec 9. Horror lighting + polish
+### Day 2–3: Tue–Wed Dec 8–9. Build the Ward
 
-1. **Horror lights** (in `Lights` when `horror` is true):
-   - Directional intensity drops to about 0.15.
-   - Point light flickers: multiply its intensity by a fast-changing value built from a few `sin()`s at odd speeds, sometimes dropping near 0.
-   - Flashlight wobbles: add small `sin(time)` offsets to its direction, shift its colour toward red.
-2. **Check both scenes:** pull C's Morgue and make sure your lighting looks good with their light positions too.
-3. **Clean up:** no shader errors in the console, no flat-colour models, nothing floating or clipping through walls.
+Full spec: `THEME_AND_SCENES.md` §3. Class `Scene1Ward : public Scene` in `src/scenes/scene1/`.
 
----
+**Room (16 m × 10 m, ceiling 3.5 m)**
+- [ ] Floor: a quad with position + normal + texcoord (same 8-float layout as the Lab 5 cube). Give it texcoords bigger than 1 (e.g. 8 × 5) so the texture **repeats** instead of stretching.
+- [ ] 4 walls the same way. Ceiling is optional.
+- [ ] Load the floor/wall images with `TextureFromFile` from Lab 4 `model.h`. It already sets `GL_REPEAT`.
 
-## Day 4: Thu Dec 10. Integration (feature freeze tonight)
+**10 models**
+- [ ] Load each one with C's `Model` class. If it isn't ready, use Lab 4 `model.h` directly; it's the same code.
+- [ ] Each model gets its own matrix: `translate * rotate * scale` (Lab 4 `main.cpp`, learnopengl *Transformations*).
+- [ ] If a model is the wrong size, either fix it in Blender (apply scale, origin at bottom centre) or use the reference repo's `fit` idea: scale by `1 / biggest side`, then scale up to the real size.
+- [ ] Place them like a real ward: beds against the back wall, monitor + IV stand beside a bed, cabinet in a corner, clock on the wall. **Nothing floats.**
 
-- Merge with A and C. Play both scenes end to end.
-- Tick your rows in the TEAM_TASKS.md integration checklist:
-  - lighting in our own shaders
-  - directional, point, spot each clearly visible
-  - light keys + automatic animation
-  - horror lights
-  - Ward: 8+ unique textured models, realistic
-  - Ward: 4 interactions with several animation types, all resetting
-  - Ward: objects move on their own in horror mode
+**Scene data**
+- [ ] `bounds()`: inside of the walls minus ~0.3 m (e.g. x from −7.7 to 7.7, z from −4.7 to 4.7)
+- [ ] `spawnPoint()`: by the door, `(0, 0, 4)`
+- [ ] `lights()`: cold blue moonlight direction, warm yellow lamp over the beds
 
-## Day 5–6: Fri–Sat Dec 11–12
+**4 interactive objects**, each its own class deriving from `Interactable`.
+They all use the same pattern:
 
-- Fix bugs only. Tune light colours and intensities so they look good in the video.
-- Help C record: make sure every light, key and interaction of the Ward appears on screen.
-- Build from a fresh clone before submitting. A compile error is a zero.
-
----
-
-## Things that commonly go wrong
-
-| Problem | Likely cause |
+| Function | What it does |
 |---|---|
-| Model is black | No normals (keep `aiProcess_GenNormals`), or the light uniforms aren't set before drawing |
-| Model is untextured / pink / black textures | Texture path in the `.mtl`/`.fbx` is absolute or wrong. Fix it in Blender or edit the `.mtl` so the texture sits next to the model |
-| Lighting looks wrong after scaling | Normal matrix missing: `mat3(transpose(inverse(model)))` (Lab 5 Manual §2) |
-| Spotlight doesn't move with the player | `spotLight.position` / `direction` not updated every frame from `camPos` / `camFront` |
-| A key changes intensity many steps per press | Use press-then-release detection, not "is held down" |
-| Door rotates around its middle | Missing the hinge translate before and after the rotation |
-| Everything is too dark at night | Raise each light's ambient a little (Lab 5: ambient = diffuse × 0.2) |
+| `start()` | `t = 0`, `active = true` |
+| `update(dt)` | `t += dt`, then compute the animation from `t` |
+| `reset()` | put position, angle, scale and colour back to the **starting** values |
+
+| Object | Type | Idea | Range / angle |
+|---|---|---|---|
+| Wheelchair | translation | move along its forward axis by `1.5 * sin(...)`, out and back | 2.0 m / 35° |
+| Ceiling fan | rotation | `angle += speed * dt` around Y; speed goes up, then down | 3.0 m / 60° |
+| Heart monitor | colour | `tint` = red, `tintAmount` pulses with `sin(t)`. Set it back to 0 after drawing it | 1.8 m / 30° |
+| Medicine cabinet door | hinge rotation | `translate(hinge) * rotate(angle, Y) * translate(-hinge)` so it turns on its edge, not its middle. The door must be its **own mesh** (split it in Blender) | 1.8 m / 30° |
+
+Each one also needs `focusCamPos`, `focusCamTarget` and `duration` (see `THEME_AND_SCENES.md` §3.3).
+
+**Done when:** you can walk around a room that looks like a hospital ward, and all 4 objects animate and reset.
+
+---
+
+### Day 3: Wed Dec 9. Horror mode + checks
+
+When `horror` is true:
+
+- [ ] **Lights**
+  - directional intensity drops to about 0.15
+  - point light flickers: multiply by a mix of fast `sin()`s at odd speeds so it sometimes drops near 0
+  - flashlight direction wobbles a little (`sin(time)` offsets) and its colour shifts to red
+- [ ] **Ward objects** (in `Scene1Ward::update`, with no player input):
+  - wheelchair creeps slowly back and forth
+  - fan spins slowly and unevenly
+  - monitor flashes red every few seconds
+  - privacy screen sways (small rotation with `sin(time)`)
+- [ ] When horror turns **off**, everything goes back to normal.
+- [ ] Pull C's Morgue and check your lights look good there too.
+
+---
+
+### Day 4: Thu Dec 10. Integration (freeze tonight)
+
+Play both scenes with A and C and tick your rows in `TEAM_TASKS.md` §5:
+
+- [ ] Lighting done in our own shaders
+- [ ] Directional, point and spot each clearly visible
+- [ ] I / O / P / L work
+- [ ] Horror: lights dim and flicker
+- [ ] Ward: 8+ different textured models, looks realistic
+- [ ] Ward: 4 interactions, several animation types, all reset
+- [ ] Ward: objects move on their own in horror mode
+
+### Day 5–6: Fri–Sat Dec 11–12
+
+- [ ] Bug fixes only. Tune colours so the video looks good.
+- [ ] Help C record: every light, key and Ward interaction must appear in the video.
+- [ ] Build from a **fresh clone**. A compile error = zero.
+
+---
+
+## 4. Cheat sheet (from Lab 5 Manual p.9)
+
+| What | Formula |
+|---|---|
+| Normal matrix (vertex shader) | `mat3(transpose(inverse(model))) * aNormal` |
+| Diffuse | `max(dot(N, L), 0.0) * light.diffuse * tex` |
+| Specular | `pow(max(dot(V, reflect(-L, N)), 0.0), shininess) * light.specular * specularStrength` |
+| Directional L | `normalize(-light.direction)` |
+| Attenuation | `1.0 / (Kc + Kl*d + Kq*d*d)` |
+| Spotlight soft edge | `clamp((theta - outerCutOff) / (cutOff - outerCutOff), 0.0, 1.0)` |
+| Too bright? | Many lights added together go past 1.0 and wash out. Lower diffuse values |
+
+---
+
+## 5. When something goes wrong
+
+| What you see | Probably |
+|---|---|
+| Model is completely black | Light uniforms not set before drawing, or normals missing (keep `aiProcess_GenNormals`) |
+| Model has no texture / is pink | Texture path in the `.mtl`/`.fbx` is wrong or absolute. Put the image next to the model and fix the path |
+| "Texture failed to load" in console | Same as above; the message prints the path it tried |
+| Lighting looks wrong after scaling | Normal matrix missing |
+| Flashlight stays in one place | `spotLight.position/direction` not updated every frame |
+| One key press jumps several steps | Using `glfwGetKey` (held down) instead of the key callback with `GLFW_PRESS` |
+| Door spins around its middle | Missing the hinge `translate` before and after the rotate |
+| Floor texture is one stretched blur | Texcoords only go 0 to 1; make them bigger |
+| Everything too dark | Raise ambient a little (Lab 5: ambient = diffuse × 0.2) |
+| Shader error at start | Read the console: Lab 4 `shader.h` prints the GLSL line that failed |

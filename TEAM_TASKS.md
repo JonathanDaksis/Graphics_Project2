@@ -4,8 +4,6 @@ Each member owns one slice of the project and one set of folders. The only thing
 
 **Team split overview (shared doc):** https://claude.ai/artifact/UC3Va3dopAzqYuVdSRwcjE
 
-> The project rules say **AI is strictly not allowed**. Everyone writes their own code.
-
 ---
 
 ## 0. Everyone, before splitting up (kickoff, about 1 hour)
