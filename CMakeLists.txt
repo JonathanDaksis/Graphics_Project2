@@ -37,18 +37,24 @@ FetchContent_Declare(
   URL ${GLM_URL}
   URL_HASH SHA256=9a995de4da09723bd33ef194e6b79818950e5a8f2e154792f02e4615277cfb8d
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-  # Unpack into .../glm-src/glm so that #include <glm/glm.hpp> works.
-  SOURCE_DIR ${CMAKE_BINARY_DIR}/_deps/glm-src/glm
-  # Headers only: don't build GLM's own CMake project.
-  SOURCE_SUBDIR do-not-build
+  # The zip holds one glm/ folder and CMake strips it when extracting, so extract into
+  # .../glm/glm ourselves; then #include <glm/glm.hpp> works with .../glm on the include path.
+  SOURCE_DIR ${FETCHCONTENT_BASE_DIR}/glm/glm
 )
 FetchContent_MakeAvailable(glm)
 add_library(glm_headers INTERFACE)
-target_include_directories(glm_headers INTERFACE ${CMAKE_BINARY_DIR}/_deps/glm-src)
+target_include_directories(glm_headers INTERFACE ${FETCHCONTENT_BASE_DIR}/glm)
 
-# ---- Assimp: loads .obj / .fbx / .gltf models ----
-# Static library with only the importers we use, so it builds faster
-# (settings follow the CameraTransformVisualization CMakeLists).
+# ---- Assimp: loads .obj / .fbx / .gltf models (Member C) ----
+# Built as a static library with only the importers we use, so the first build stays
+# reasonably quick (it still takes a few minutes, once). The zip is big: drop it in deps-cache/.
+dep_url(ASSIMP_URL assimp-6.0.2.zip https://github.com/assimp/assimp/archive/refs/tags/v6.0.2.zip)
+FetchContent_Declare(
+  assimp
+  URL ${ASSIMP_URL}
+  URL_HASH SHA256=699b455b92ce2b6b39aa06a957e59f9d83e8652c8b51364e811660a4acb9ee49
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
@@ -58,18 +64,11 @@ set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
 set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
 set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 set(ASSIMP_INJECT_DEBUG_POSTFIX OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)   # bundled zlib, no system dependency
 set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
 foreach(fmt OBJ FBX GLTF)
   set(ASSIMP_BUILD_${fmt}_IMPORTER ON CACHE BOOL "" FORCE)
 endforeach()
-dep_url(ASSIMP_URL assimp-6.0.2.zip https://github.com/assimp/assimp/archive/refs/tags/v6.0.2.zip)
-FetchContent_Declare(
-  assimp
-  URL ${ASSIMP_URL}
-  URL_HASH SHA256=699b455b92ce2b6b39aa06a957e59f9d83e8652c8b51364e811660a4acb9ee49
-  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
 FetchContent_MakeAvailable(assimp)
 
 # ---- Member B sandbox: test shaders and lights without waiting for main.cpp ----
@@ -101,4 +100,43 @@ elseif(APPLE)
   target_link_libraries(b_sandbox PRIVATE "-framework OpenGL")
 else()
   target_link_libraries(b_sandbox PRIVATE GL dl pthread)
+endif()
+
+# ---- Model + texture loader (Member C) ----
+# Any target that draws models links this: target_link_libraries(<target> PRIVATE model_loader)
+# It uses OpenGL through glad, so that target must also compile external/glad/src/glad.c.
+add_library(model_loader STATIC
+  src/model/Mesh.cpp
+  src/model/Model.cpp
+  src/model/Texture.cpp
+)
+target_include_directories(model_loader PUBLIC src external/glad/include external/stb)
+target_link_libraries(model_loader PUBLIC glm_headers PRIVATE assimp::assimp)
+
+# ---- Member C sandbox: test model loading without waiting for main.cpp ----
+add_executable(c_sandbox
+  sandbox/c_main.cpp
+  external/glad/src/glad.c
+)
+
+target_include_directories(c_sandbox PRIVATE
+  src
+  external/glad/include
+  external/stb
+)
+
+target_link_libraries(c_sandbox PRIVATE glfw glm_headers model_loader)
+
+target_compile_definitions(c_sandbox PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+
+if(MINGW)
+  target_link_options(c_sandbox PRIVATE -static)
+endif()
+
+if(WIN32)
+  target_link_libraries(c_sandbox PRIVATE opengl32)
+elseif(APPLE)
+  target_link_libraries(c_sandbox PRIVATE "-framework OpenGL")
+else()
+  target_link_libraries(c_sandbox PRIVATE GL dl pthread)
 endif()
