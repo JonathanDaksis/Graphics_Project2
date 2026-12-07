@@ -30,3 +30,6 @@ DMET502_Project_2.pdf
 
 # Course lab materials (everyone has them already)
 Sources/
+
+# Local copies of dependency zips (see CMakeLists.txt)
+deps-cache/
