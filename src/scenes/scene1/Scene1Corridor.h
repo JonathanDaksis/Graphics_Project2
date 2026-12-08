@@ -1,16 +1,16 @@
 #pragma once
-// Scene 1: a hospital corridor with three rooms off it (patient room, supply room,
-// doctor's office). Member B.
+// Scene 1: a hospital corridor with two rooms off it (patient room, MRI room).
+// Member B.
 //
 // Layout (metres, Y up, floor at y = 0, seen from above; -Z is "north"):
 //
-//   z = -5  +-------------+---------------+-------------+
-//           | PATIENT     | SUPPLY        | OFFICE      |
-//           |             |               |             |
-//   z =  0  +----[door]---+----[door]-----+---[door]----+
-//           |   CORRIDOR (lamps overhead)                |
-//   z =  3  +--------------------------------------------+
-//         x = -10       -3.5            3.5           x = 10
+//   z = -5  +-------------+---------------+
+//           | PATIENT     | MRI           |
+//           |             |               |
+//   z =  0  +----[door]---+----[door]-----+
+//           |   CORRIDOR (lamps overhead)  |
+//   z =  3  +------------------------------+
+//         x = -10       -3.5          x = 3.5
 //
 // Still to add: the patient-room door (interactive), the desk, the 4 interactions,
 // horror motion. Until Contract.h exists this is a plain class, not a Scene subclass.
@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 #include <iostream>
+#include <map>
+#include <cmath>
 
 #include "render/Shader.h"
 #include "render/Box.h"
@@ -32,20 +34,24 @@ class Scene1Corridor
 {
 public:
     // ---- Room dimensions ----
-    static constexpr float X_MIN = -10.0f, X_MAX = 10.0f;
+    static constexpr float X_MIN = -10.0f, X_MAX = 3.5f;
     static constexpr float Z_BACK = -5.0f, Z_FRONT = 3.0f;   // back wall of the rooms, south wall of the corridor
     static constexpr float Z_CORRIDOR = 0.0f;                // wall between the rooms and the corridor
     static constexpr float HEIGHT = 3.0f;                    // ceiling
     static constexpr float WALL = 0.2f;                      // wall thickness
     static constexpr float DOOR_W = 1.2f, DOOR_H = 2.2f;
-    static constexpr float ROOM_DIVIDERS[2] = { -3.5f, 3.5f };
-    static constexpr float DOOR_X[3] = { -6.75f, 0.0f, 6.75f }; // centre of each doorway
+    static constexpr float ROOM_DIVIDERS[1] = { -3.5f };
+    static constexpr float DOOR_X[2] = { -6.75f, 0.0f }; // centre of each doorway
 
     void load(const std::string& assetDir)
     {
         dir = assetDir;
+        // place() returns a reference into `placed`; reserving stops the vector from
+        // moving (and those references from dangling) as more models are added.
+        placed.reserve(64);
         buildRoom();
         placeFurniture();
+        placeDoors();
         placeLamps();
         buildWalkAreas();
     }
@@ -61,8 +67,10 @@ public:
 
         glBindTexture(GL_TEXTURE_2D, floorTex);
         for (const Box& b : floorBoxes) b.draw();
-        glBindTexture(GL_TEXTURE_2D, wallTex);
+        glBindTexture(GL_TEXTURE_2D, wallTex);        // lower half: tiles
         for (const Box& b : wallBoxes) b.draw();
+        glBindTexture(GL_TEXTURE_2D, upperWallTex);   // upper half: peeling off-white paint
+        for (const Box& b : upperWallBoxes) b.draw();
         if (showCeiling)
         {
             glBindTexture(GL_TEXTURE_2D, ceilingTex);
@@ -74,47 +82,151 @@ public:
             lit.setMat4("model", p.matrix);
             p.model->Draw(lit);
         }
+
+        // Doors: each turns around its hinge (see doorMatrix()).
+        for (const Door& d : doors)
+        {
+            lit.setMat4("model", doorMatrix(d));
+            doorModel->Draw(lit);
+        }
+
+        // Ceiling lamps: each part has its own matrix (the stem is stretched).
+        // The glass glows (full tint towards the light colour); the rest is lit normally.
+        lit.setVec3("tint", LAMP_COLOR);
+        for (const LampPart& part : lampParts)
+        {
+            lit.setMat4("model", part.matrix);
+            lit.setFloat("tintAmount", part.glows ? 1.0f : 0.0f);
+            part.mesh->Draw(lit);
+        }
+        lit.setFloat("tintAmount", 0.0f);
     }
 
-    // Lamp panels glow, so they are drawn with the unlit shader (one colour).
-    void drawLamps(Shader& unlit)
-    {
-        unlit.setMat4("model", glm::mat4(1.0f));
-        unlit.setVec3("color", 1.0f, 0.97f, 0.85f);
-        for (const Box& b : lampBoxes) b.draw();
-    }
+    // The colour of the lamps' light: cool white, like hospital lighting. The lights use it too.
+    static constexpr glm::vec3 LAMP_COLOR{ 0.95f, 0.98f, 1.0f };
 
     const std::vector<glm::vec3>& lampPositions() const { return lamps; }
     const std::vector<WalkArea>& walkAreas() const { return walk; }
     glm::vec3 spawnPoint() const { return glm::vec3(-9.0f, 0.0f, 1.5f); }
 
-    // True if a point on the floor is inside at least one walkable area.
+    // True if a point on the floor is inside a room or the corridor, or inside a doorway
+    // whose door is open (a closed door blocks its doorway).
     bool canStand(float x, float z) const
     {
+        auto inside = [&](const WalkArea& a) { return x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ; };
         for (const WalkArea& a : walk)
-            if (x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ) return true;
+            if (inside(a)) return true;
+        for (size_t i = 0; i < doorways.size(); i++)
+            if (doorOpenness((int)i) > 0.6f && inside(doorways[i])) return true;
         return false;
     }
+
+    // ---- Doors ----
+    // Rooms are numbered like their doors: 0 = patient room, 1 = MRI room. -1 = corridor.
+    int roomAt(glm::vec3 p) const
+    {
+        if (p.z > Z_CORRIDOR) return -1;
+        return (p.x < ROOM_DIVIDERS[0]) ? 0 : 1;
+    }
+
+    // 0 = closed, 1 = fully open.
+    float doorOpenness(int door) const
+    {
+        const Door& d = doors[door];
+        return d.openAngleDeg != 0.0f ? glm::clamp(d.angleDeg / d.openAngleDeg, 0.0f, 1.0f) : 0.0f;
+    }
+
+    // E key: opens or closes the room door nearest to `p`, if it is within reach.
+    // Returns the door's index, or -1 if none is close enough.
+    int toggleNearestDoor(glm::vec3 p, float reach = 2.0f)
+    {
+        int best = -1;
+        float bestDist = reach;
+        for (int i = 0; i < 2; i++)   // the two room doors; the entrance stays shut
+        {
+            glm::vec3 centre(DOOR_X[i], p.y, Z_CORRIDOR);
+            float d = glm::length(p - centre);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+        if (best >= 0)
+        {
+            Door& d = doors[best];
+            d.targetDeg = (d.targetDeg == 0.0f) ? d.openAngleDeg : 0.0f;
+        }
+        return best;
+    }
+
+    // Swings each door towards its target angle at a steady speed (time-based).
+    void update(float dt)
+    {
+        const float speed = 120.0f;   // degrees per second
+        for (Door& d : doors)
+        {
+            float diff = d.targetDeg - d.angleDeg;
+            float step = speed * dt;
+            d.angleDeg = (std::abs(diff) <= step) ? d.targetDeg : d.angleDeg + (diff > 0 ? step : -step);
+        }
+    }
+
+    // Where each looping sound comes from, and which room it is in.
+    glm::vec3 heartMonitorSound() const { return heartMonitorPos; }
+    glm::vec3 mriSound() const { return glm::vec3(MRI_X, 1.0f, MRI_Z); }
 
 private:
     struct Placed { std::string name; Model* model; glm::mat4 matrix; glm::vec3 size; };
 
     std::string dir;
-    std::vector<Box> floorBoxes, wallBoxes, ceilingBoxes, lampBoxes;
+    std::vector<Box> floorBoxes, wallBoxes, upperWallBoxes, ceilingBoxes;
     std::vector<Placed> placed;
-    std::vector<glm::vec3> lamps;
-    std::vector<WalkArea> walk;
-    unsigned int floorTex = 0, wallTex = 0, ceilingTex = 0;
+    std::vector<glm::vec3> lamps;            // where each lamp's light comes from (its bulb)
+    Model* lampModel = nullptr;
+    struct LampPart { Mesh* mesh; glm::mat4 matrix; bool glows; };
+    std::vector<LampPart> lampParts;         // every part of every lamp, with its own matrix
+    std::map<std::string, Model*> loaded;    // each file is loaded once, then reused
+
+    // A door leaf that turns around a vertical hinge on one edge.
+    // angleDeg 0 = closed in its doorway; it swings towards targetDeg (0 or openAngleDeg).
+    struct Door { glm::vec3 hinge; float baseYawDeg; float angleDeg; float targetDeg; float openAngleDeg; };
+    Model* doorModel = nullptr;
+    std::vector<Door> doors;
+    glm::vec3 doorScale{ 1.0f };       // fits the leaf to the doorway (DOOR_W x DOOR_H)
+    glm::vec3 doorHingeLocal{ 0.0f };  // the hinge edge, in the model file's coordinates
+
+    // model = translate(hinge) * rotate(yaw + angle) * scale * translate(-hinge in the file)
+    // Moving the hinge to the origin first is what makes the leaf swing around its edge
+    // instead of its middle.
+    glm::mat4 doorMatrix(const Door& d) const
+    {
+        glm::mat4 m(1.0f);
+        m = glm::translate(m, d.hinge);
+        m = glm::rotate(m, glm::radians(d.baseYawDeg + d.angleDeg), glm::vec3(0, 1, 0));
+        m = glm::scale(m, doorScale);
+        m = glm::translate(m, -doorHingeLocal);
+        return m;
+    }
+    std::vector<WalkArea> walk;        // corridor and rooms: always walkable
+    std::vector<WalkArea> doorways;    // doorway i is walkable only while door i is open
+    glm::vec3 heartMonitorPos{ 0.0f };
+    static constexpr float MRI_X = 1.0f, MRI_Z = -2.7f;
+    unsigned int floorTex = 0, wallTex = 0, upperWallTex = 0, ceilingTex = 0;
+
+    // Walls are two-tone like an old hospital: tiles up to WALL_SPLIT, painted plaster above.
+    // A wall piece that crosses the split becomes two boxes.
+    static constexpr float WALL_SPLIT = 1.2f;
 
     void wall(float x0, float x1, float y0, float y1, float z0, float z1)
     {
-        wallBoxes.emplace_back(glm::vec3(x0, y0, z0), glm::vec3(x1, y1, z1), 1.0f);
+        if (y0 < WALL_SPLIT)
+            wallBoxes.emplace_back(glm::vec3(x0, y0, z0), glm::vec3(x1, glm::min(y1, WALL_SPLIT), z1), 1.0f);
+        if (y1 > WALL_SPLIT)
+            upperWallBoxes.emplace_back(glm::vec3(x0, glm::max(y0, WALL_SPLIT), z0), glm::vec3(x1, y1, z1), 2.0f);
     }
 
     void buildRoom()
     {
         floorTex   = TextureFromFile("textures/wall_tiles.jpg", dir);   // TODO: real floor texture
         wallTex    = TextureFromFile("textures/wall_tiles.jpg", dir);
+        upperWallTex = TextureFromFile("textures/wall_plaster.jpg", dir);
         ceilingTex = TextureFromFile("textures/ceiling_tiles.png", dir);
 
         const float h = WALL / 2.0f;
@@ -133,7 +245,7 @@ private:
         for (float x : ROOM_DIVIDERS)
             wall(x - h, x + h, 0, HEIGHT, Z_BACK, Z_CORRIDOR);
 
-        // Corridor wall with three doorways: solid pieces between the doors,
+        // Corridor wall with two doorways: solid pieces between the doors,
         // plus a lintel above each doorway.
         float x = X_MIN;
         for (float c : DOOR_X)
@@ -146,14 +258,17 @@ private:
         wall(x, X_MAX, 0, HEIGHT, Z_CORRIDOR - h, Z_CORRIDOR + h);
     }
 
-    // Loads a model, scales it so its longest side is realSize metres, stands its
-    // bottom centre at `pos`, then rotates it (degrees, around its own base).
+    // Loads a model (once per file), scales it so its longest side (or its height, if
+    // byHeight) is realSize metres, stands its bottom centre at `pos`, then rotates it
+    // (degrees, around its own base).
     // override: texture file (relative to the model's folder) for models whose file
     // names no texture; "" = use the model's own textures.
     Placed& place(const std::string& name, const std::string& file, const std::string& override,
-                  float realSize, glm::vec3 pos, glm::vec3 rotationDeg = glm::vec3(0.0f))
+                  float realSize, glm::vec3 pos, glm::vec3 rotationDeg = glm::vec3(0.0f),
+                  bool byHeight = false, glm::vec3 stretch = glm::vec3(1.0f))
     {
-        Model* m = new Model(dir + "/" + file, override);
+        Model*& m = loaded[file];
+        if (!m) m = new Model(dir + "/" + file, override);
 
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (const Mesh& mesh : m->meshes)
@@ -164,7 +279,8 @@ private:
             }
         glm::vec3 size = hi - lo;
         float longest = glm::max(size.x, glm::max(size.y, size.z));
-        float s = (longest > 0.0f) ? realSize / longest : 1.0f;
+        float measured = byHeight ? size.y : longest;
+        float s = (measured > 0.0f) ? realSize / measured : 1.0f;
         glm::vec3 bottomCentre((lo.x + hi.x) * 0.5f, lo.y, (lo.z + hi.z) * 0.5f);
 
         // model = translate * rotate * scale * (move bottom centre to the origin)
@@ -173,12 +289,13 @@ private:
         mat = glm::rotate(mat, glm::radians(rotationDeg.y), glm::vec3(0, 1, 0));
         mat = glm::rotate(mat, glm::radians(rotationDeg.x), glm::vec3(1, 0, 0));
         mat = glm::rotate(mat, glm::radians(rotationDeg.z), glm::vec3(0, 0, 1));
-        mat = glm::scale(mat, glm::vec3(s));
+        mat = glm::scale(mat, glm::vec3(s) * stretch);   // stretch: extra non-uniform scale (e.g. a longer desk)
         mat = glm::translate(mat, -bottomCentre);
 
-        placed.push_back({ name, m, mat, size * s });
-        std::cout << "  " << name << ": " << size.x * s << " x " << size.y * s << " x "
-                  << size.z * s << " m" << std::endl;
+        glm::vec3 finalSize = size * s * stretch;
+        placed.push_back({ name, m, mat, finalSize });
+        std::cout << "  " << name << ": " << finalSize.x << " x " << finalSize.y << " x "
+                  << finalSize.z << " m" << std::endl;
         return placed.back();
     }
 
@@ -188,41 +305,149 @@ private:
 
         // ---- Patient room (x -10 .. -3.5) ----
         place("hospital bed",  "hospital_bed/hospital_bed.obj",      "",            2.1f,  { -6.75f, 0.0f, -3.6f }, { 0, 90, 0 });
-        Placed& table = place("bedside table", "bedside_table/bedside_table.gltf", "", 0.6f, { -5.0f, 0.0f, -4.5f });
-        place("heart monitor", "heart_monitor/heart_monitor.fbx",    "",            0.45f, { -5.0f, table.size.y, -4.5f });
+        Placed& table = place("bedside table", "bedside_table/bedside_table.gltf", "", 0.75f, { -5.0f, 0.0f, -4.4f }, { 0, 0, 0 }, true);
+        place("heart monitor", "heart_monitor/heart_monitor.fbx",    "",            0.7f,  { -5.0f, table.size.y, -4.4f });
+        heartMonitorPos = glm::vec3(-5.0f, table.size.y + 0.3f, -4.4f);   // its beeping comes from here
         place("IV stand",      "iv_stand/iv_stand.fbx",              "diffuse.jpg", 1.9f,  { -8.4f, 0.0f, -4.2f });
-        place("visitor stool", "visitor_stool/visitor_stool.fbx",    "diffuse.png", 0.6f,  { -4.8f, 0.0f, -2.4f });
-        Placed& fan = place("ceiling fan", "ceiling_fan/ceiling_fan.fbx", "diffuse.png", 1.2f, { -6.75f, 0.0f, -2.5f });
+        place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.45f, { -6.75f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });   // above the bed
+        place("visitor stool", "visitor_stool/visitor_stool.fbx",    "diffuse.png", 0.65f,  { -4.8f, 0.0f, -2.4f });
+        Placed& fan = place("ceiling fan", "ceiling_fan/ceiling_fan.fbx", "diffuse.png", 1.3f, { -6.75f, 0.0f, -2.5f });
         fan.matrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, HEIGHT - fan.size.y, 0.0f)) * fan.matrix;
 
-        // ---- Supply room (x -3.5 .. 3.5) ----
-        Placed& cart = place("medical cart", "medical_cart/medical_cart.fbx", "diffuse.jpg", 1.0f, { -1.5f, 0.0f, -4.3f });
-        place("med box",       "med_box/med_box.fbx",                "diffuse.png", 0.4f,  { -1.7f, cart.size.y, -4.3f });
-        place("notepad",       "notepad/notepad.fbx",                "diffuse.png", 0.3f,  { -1.2f, cart.size.y, -4.2f });
-        place("syringe",       "syringe/syringe.fbx",                "diffuse.png", 0.15f, { -1.3f, cart.size.y, -4.45f });
+        // Medical cart against the west wall (turned so its long side runs along the
+        // wall), with the med box, notepad and syringe on its top shelf.
+        Placed& cart = place("medical cart", "medical_cart/medical_cart.fbx", "diffuse.jpg", 1.35f, { -9.55f, 0.0f, -1.7f }, { 0, 90, 0 });
+        place("med box",       "med_box/med_box.fbx",                "diffuse.png", 0.4f,  { -9.55f, cart.size.y, -2.0f }, { 0, 90, 0 });
+        place("notepad",       "notepad/notepad.fbx",                "diffuse.png", 0.3f,  { -9.55f, cart.size.y, -1.35f });
+        place("syringe",       "syringe/syringe.fbx",                "diffuse.png", 0.15f, { -9.45f, cart.size.y, -1.65f });
 
-        // ---- Doctor's office (x 3.5 .. 10) ----
-        place("office chair",  "office_chair/office_chair.obj",      "",            1.0f,  { 6.75f, 0.0f, -3.0f });
-        place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.35f, { 6.75f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });
+        // ---- MRI room (x -3.5 .. 3.5) ----
+        place("MRI machine",   "mri/mri.fbx",                        "",            3.3f,  { MRI_X, 0.0f, MRI_Z });
+
+        // Operator's desk facing the machine, with two chairs behind it (between the desk
+        // and the left wall), also facing the machine.
+        // The desk download had no textures, so it uses the cart's metal texture recoloured brown.
+        // 0.8 m tall like a real desk, then stretched 25% along its length so two chairs fit.
+        Placed& desk = place("desk", "desk/desk.fbx",                "diffuse.jpg", 0.8f,  { -2.0f, 0.0f, -2.6f }, { 0, 180, 0 }, true, { 1.0f, 1.0f, 1.25f });
+        // Two monitors on the desk's far edge, one in front of each chair, screens facing the
+        // chairs (-X). A copy of the heart monitor whose screen texture shows scan images
+        // instead of a heart rate. NOTE: still the same mesh as the patient room's monitor.
+        for (float z : { -3.15f, -2.05f })
+            place("desk monitor", "desk_monitor/desk_monitor.fbx",   "",            0.5f,  { -1.82f, desk.size.y, z }, { 0, -90, 0 });
+        // NOTE: the same chair model twice; the project bans repeated models.
+        place("office chair",  "office_chair/office_chair.obj",      "",            0.85f, { -2.85f, 0.0f, -3.15f }, { 0, 90, 0 }, true);
+        place("office chair",  "office_chair/office_chair.obj",      "",            0.85f, { -2.85f, 0.0f, -2.05f }, { 0, 90, 0 }, true);
+        // NOTE: the same clock model as the patient room's; the project bans repeated models.
+        place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.45f, { 2.4f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });     // beside the machine
 
         // ---- Corridor ----
-        place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.0f, { 3.0f, 0.0f, 1.5f }, { 0, 90, 0 });
-        place("waiting chairs","waiting_chairs/waiting_chairs.fbx",  "diffuse.png", 1.8f,  { -2.0f, 0.0f, 2.55f }, { 0, 180, 0 });
+        place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.1f, { 2.2f, 0.0f, 1.5f }, { 0, 90, 0 });
+        // Rows of waiting chairs along the corridor's south wall, facing the doors.
+        // NOTE: the same model twice; the project bans repeated models (see MEMBER_B_PLAN).
+        for (float x : { -6.0f, -1.5f })
+            place("waiting chairs", "waiting_chairs/waiting_chairs.fbx", "diffuse.png", 2.4f, { x, 0.0f, 2.45f }, { 0, 180, 0 });
         place("fire extinguisher", "fire_extinguisher/fire_extinguisher.gltf", "", 0.6f, { -9.6f, 0.0f, 2.6f });
+    }
+
+    void placeDoors()
+    {
+        // The model is a door leaf (with a small window) whose textures were made from the
+        // scene's own textures, tinted to the model's colours (it came untextured).
+        // NOTE: the same model 3 times; the project bans repeated models.
+        doorModel = new Model(dir + "/door/door.gltf", "door_{material}.jpg", true);   // true: its normals are broken, rebuild them
+
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const Mesh& mesh : doorModel->meshes)
+            for (const Vertex& v : mesh.vertices) { lo = glm::min(lo, v.Position); hi = glm::max(hi, v.Position); }
+        glm::vec3 size = hi - lo;
+
+        // Leaf: 1 cm smaller than the doorway on each side; thickness scaled like the height.
+        float sy = (DOOR_H - 0.01f) / size.y;
+        float sx = (DOOR_W - 0.02f) / size.x;
+        doorScale = glm::vec3(sx, sy, sy);
+        // The hinge is the edge away from the handle (the +X edge in the file), at floor level.
+        doorHingeLocal = glm::vec3(hi.x, lo.y, (lo.z + hi.z) * 0.5f);
+        std::cout << "  door: " << size.x * sx << " x " << size.y * sy << " m, "
+                  << size.z * sy << " m thick (with handles)" << std::endl;
+
+        const float half = DOOR_W / 2.0f - 0.01f;
+        // Rooms: hinge on the right-hand side of each doorway, seen from the corridor.
+        // Turning by -90 swings the leaf into the room.
+        doors.push_back({ { DOOR_X[0] + half, 0.0f, Z_CORRIDOR }, 0.0f,   0.0f,   0.0f, -95.0f });   // patient room: closed
+        doors.push_back({ { DOOR_X[1] + half, 0.0f, Z_CORRIDOR }, 0.0f, -95.0f, -95.0f, -95.0f });  // MRI room: open
+        // Entrance behind the spawn point: flat against the west wall, closed.
+        // Turned +90 so the same side faces the corridor as on the room doors; the leaf
+        // then extends towards +Z from the hinge.
+        doors.push_back({ { X_MIN + WALL / 2.0f + 0.05f, 0.0f, 1.5f - half }, 90.0f, 0.0f, 0.0f, 0.0f });
     }
 
     void placeLamps()
     {
-        // Corridor: 4 lamps down the middle. Rooms: one each (patient room's is off to
-        // the side, the fan hangs in the middle).
-        lamps = {
-            { -7.5f, HEIGHT - 0.1f, 1.5f }, { -2.5f, HEIGHT - 0.1f, 1.5f },
-            {  2.5f, HEIGHT - 0.1f, 1.5f }, {  7.5f, HEIGHT - 0.1f, 1.5f },
-            { -4.8f, HEIGHT - 0.1f, -2.5f }, { 0.0f, HEIGHT - 0.1f, -2.5f }, { 6.75f, HEIGHT - 0.1f, -2.5f },
+        // Industrial pendant lamps hanging from the ceiling: 4 down the corridor, one per
+        // room (the patient room's is off to the side, the fan hangs in the middle).
+        // At most 8: lit.frag's MAX_POINT_LIGHTS.
+        // NOTE: the same model 6 times; the project bans repeated models (see MEMBER_B_PLAN).
+        const glm::vec2 spots[] = {
+            { -8.0f, 1.5f }, { -4.5f, 1.5f }, { -1.0f, 1.5f }, { 2.0f, 1.5f },   // corridor
+            { -5.0f, -1.2f },   // patient room
+            {  0.0f, -0.6f },   // MRI room (in front of the machine)
         };
-        // A glowing panel under each lamp, 1.2 m x 0.3 m (a fluorescent fixture).
-        for (const glm::vec3& p : lamps)
-            lampBoxes.emplace_back(p + glm::vec3(-0.6f, -0.04f, -0.15f), p + glm::vec3(0.6f, 0.1f, 0.15f), 1.0f);
+        const float modelHeight = 0.7f;   // the lamp as modelled: ceiling mount to bottom of the glass
+        const float hangHeight  = 1.0f;   // how far it hangs from the ceiling once the stem is longer
+        const float stemThicken = 20.0f;  // the modelled cable is 1 mm wide; this makes it ~2.3 cm
+        const float extra = hangHeight - modelHeight;
+
+        lampModel = new Model(dir + "/ceiling_lamp/ceiling_lamp.fbx", "Industrial_Celling_Lamp_{material}_Diffuse.png");
+
+        // Size of the whole lamp and of its stem (the "Cable" part), in the file's units.
+        glm::vec3 lo(1e9f), hi(-1e9f), stemLo(1e9f), stemHi(-1e9f);
+        for (const Mesh& mesh : lampModel->meshes)
+            for (const Vertex& v : mesh.vertices)
+            {
+                lo = glm::min(lo, v.Position); hi = glm::max(hi, v.Position);
+                if (partIs(mesh, "Cable")) { stemLo = glm::min(stemLo, v.Position); stemHi = glm::max(stemHi, v.Position); }
+            }
+        float s = modelHeight / (hi.y - lo.y);
+        glm::vec3 bottomCentre((lo.x + hi.x) * 0.5f, lo.y, (lo.z + hi.z) * 0.5f);
+        glm::vec3 stemAxis((stemLo.x + stemHi.x) * 0.5f, stemLo.y, (stemLo.z + stemHi.z) * 0.5f);   // bottom of the stem
+        float stemLength = (stemHi.y - stemLo.y) * s;
+        float stretch = (stemLength + extra) / stemLength;
+        std::cout << "  ceiling lamp: hangs " << hangHeight << " m, shade "
+                  << (hi.x - lo.x) * s << " m wide, stem " << stemLength + extra << " m" << std::endl;
+
+        for (const glm::vec2& p : spots)
+        {
+            float bottomY = HEIGHT - hangHeight;
+
+            // The lamp as modelled, with its bottom centre at (p, bottomY).
+            glm::mat4 lamp(1.0f);
+            lamp = glm::translate(lamp, glm::vec3(p.x, bottomY, p.y));
+            lamp = glm::scale(lamp, glm::vec3(s));
+            lamp = glm::translate(lamp, -bottomCentre);
+
+            // Ceiling mount: moved up by `extra` so it still touches the ceiling.
+            glm::mat4 mount = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, extra, 0.0f)) * lamp;
+
+            // Stem: scaled around its own bottom centre (longer in Y, thicker in X and Z),
+            // so it still starts at the shade and now reaches the ceiling.
+            glm::mat4 stem = lamp;
+            stem = glm::translate(stem, stemAxis);
+            stem = glm::scale(stem, glm::vec3(stemThicken, stretch, stemThicken));
+            stem = glm::translate(stem, -stemAxis);
+
+            for (Mesh& mesh : lampModel->meshes)
+            {
+                glm::mat4 m = partIs(mesh, "Cable") ? stem : partIs(mesh, "Lamp_Holder_") ? mount : lamp;
+                lampParts.push_back({ &mesh, m, partIs(mesh, "Glass") });
+            }
+            lamps.push_back(glm::vec3(p.x, bottomY + 0.05f, p.y));   // light comes from the bottom of the shade
+        }
+    }
+
+    // Lamp parts are recognised by their texture file name (named after their material).
+    static bool partIs(const Mesh& mesh, const char* name)
+    {
+        return !mesh.textures.empty() && mesh.textures[0].path.find(name) != std::string::npos;
     }
 
     void buildWalkAreas()
@@ -232,9 +457,8 @@ private:
         const float m = 0.4f;
         walk.push_back({ X_MIN + m, X_MAX - m, Z_CORRIDOR + m, Z_FRONT - m });                   // corridor
         walk.push_back({ X_MIN + m, ROOM_DIVIDERS[0] - m, Z_BACK + m, Z_CORRIDOR - m });         // patient room
-        walk.push_back({ ROOM_DIVIDERS[0] + m, ROOM_DIVIDERS[1] - m, Z_BACK + m, Z_CORRIDOR - m }); // supply room
-        walk.push_back({ ROOM_DIVIDERS[1] + m, X_MAX - m, Z_BACK + m, Z_CORRIDOR - m });         // office
+        walk.push_back({ ROOM_DIVIDERS[0] + m, X_MAX - m, Z_BACK + m, Z_CORRIDOR - m });         // MRI room
         for (float c : DOOR_X)   // doorways join the corridor to each room
-            walk.push_back({ c - DOOR_W / 2.0f + 0.3f, c + DOOR_W / 2.0f - 0.3f, Z_CORRIDOR - m - 0.1f, Z_CORRIDOR + m + 0.1f });
+            doorways.push_back({ c - DOOR_W / 2.0f + 0.3f, c + DOOR_W / 2.0f - 0.3f, Z_CORRIDOR - m - 0.1f, Z_CORRIDOR + m + 0.1f });
     }
 };

@@ -1,8 +1,11 @@
 // Member B sandbox: walk through Scene 1 (the corridor) and test the lighting.
 // Not part of the final game (Member A owns src/main.cpp, the player and cameras).
 //
-// Keys:  W/S forward/back, A/D sideways, arrows turn/look,
-//        T top view on/off, F flashlight on/off, Esc quit.
+// Keys:  W/S forward/back, A/D sideways, arrows turn/look, T top view on/off, Esc quit.
+//        E: open / close the room door you are standing near.
+//        Mouse: hold the left button and drag to look around (like the arrows).
+//        I / O / P: cycle the moonlight / ceiling lamps / flashlight through 0 -> 0.3 -> 0.7 -> 1.
+//        The ceiling lamps are the main light; moonlight and flashlight start off.
 // Optional start pose for screenshots:  b_sandbox.exe x z yawDeg pitchDeg   or   b_sandbox.exe top
 
 #include <glad/glad.h>
@@ -15,6 +18,7 @@
 
 #include "render/Shader.h"
 #include "scenes/scene1/Scene1Corridor.h"
+#include "scenes/scene1/Scene1Sounds.h"
 
 std::string path(const std::string& relative)
 {
@@ -26,7 +30,41 @@ glm::vec3 eye(-9.0f, 1.7f, 1.5f);
 float yaw = 0.0f;      // degrees; 0 looks along +X (down the corridor)
 float pitch = 0.0f;
 bool topView = false;
-bool flashlightOn = true;
+
+// Light intensities, one step per key press (I / O / P).
+const float LEVELS[] = { 0.0f, 0.3f, 0.7f, 1.0f };
+int moonLevel = 0;    // off
+int lampLevel = 3;    // full: the main light
+int torchLevel = 0;   // off
+
+Scene1Corridor* scenePtr = nullptr;   // so the key callback can reach the doors
+
+// ---- Mouse look: hold the left button and drag (Lab 4's isMousePressed idea) ----
+const float MOUSE_SENSITIVITY = 0.1f;   // degrees per pixel moved
+bool dragging = false;                  // left button held down
+bool firstMouse = true;                 // skip the jump on the first event of a drag
+double lastMouseX = 0.0, lastMouseY = 0.0;
+
+void mouseButtonCallback(GLFWwindow* window, int button, int action, int)
+{
+    if (button != GLFW_MOUSE_BUTTON_LEFT) return;
+    dragging = (action == GLFW_PRESS);
+    // While dragging, hide the cursor and keep it in the window, so you can keep turning
+    // past the screen edge; let go and it comes back where it was.
+    glfwSetInputMode(window, GLFW_CURSOR, dragging ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    firstMouse = true;
+}
+
+void cursorPosCallback(GLFWwindow*, double x, double y)
+{
+    if (!dragging) return;   // just moving the mouse does nothing
+    if (firstMouse) { lastMouseX = x; lastMouseY = y; firstMouse = false; return; }
+    float dx = (float)(x - lastMouseX);
+    float dy = (float)(lastMouseY - y);   // reversed: screen y grows downwards
+    lastMouseX = x; lastMouseY = y;
+    yaw += dx * MOUSE_SENSITIVITY;
+    pitch = glm::clamp(pitch + dy * MOUSE_SENSITIVITY, -80.0f, 80.0f);
+}
 
 glm::vec3 frontFromAngles()
 {
@@ -42,7 +80,10 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int)
     if (action != GLFW_PRESS) return;   // one press = one action
     if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
     if (key == GLFW_KEY_T) topView = !topView;
-    if (key == GLFW_KEY_F) flashlightOn = !flashlightOn;
+    if (key == GLFW_KEY_I) moonLevel  = (moonLevel + 1) % 4;
+    if (key == GLFW_KEY_O) lampLevel  = (lampLevel + 1) % 4;
+    if (key == GLFW_KEY_P) torchLevel = (torchLevel + 1) % 4;
+    if (key == GLFW_KEY_E && scenePtr) scenePtr->toggleNearestDoor(eye);
 }
 
 void framebufferSizeCallback(GLFWwindow*, int width, int height)
@@ -69,6 +110,11 @@ int main(int argc, char** argv)
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
     glfwSetKeyCallback(window, keyCallback);
+    glfwSetCursorPosCallback(window, cursorPosCallback);
+    glfwSetMouseButtonCallback(window, mouseButtonCallback);
+    // Raw motion: unaccelerated mouse movement, better for looking around (if supported).
+    if (glfwRawMouseMotionSupported())
+        glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) { std::cerr << "Failed to init GLAD\n"; return -1; }
     std::cout << "OpenGL " << glGetString(GL_VERSION) << std::endl;
 
@@ -76,10 +122,13 @@ int main(int argc, char** argv)
     glfwSwapInterval(1);
 
     Shader litShader(path("shaders/lit.vert").c_str(), path("shaders/lit.frag").c_str());
-    Shader unlitShader(path("shaders/basic.vert").c_str(), path("shaders/basic.frag").c_str());
 
     Scene1Corridor scene;
     scene.load(path("assets/scene1"));
+    scenePtr = &scene;
+
+    Scene1Sounds sounds;
+    sounds.init(path("assets/scene1/sounds"), scene);
 
     float lastFrame = (float)glfwGetTime();
     while (!glfwWindowShouldClose(window))
@@ -107,9 +156,15 @@ int main(int argc, char** argv)
         {
             glm::vec3 step = glm::normalize(move) * moveSpeed * dt;
             // Try X and Z separately, so you slide along a wall instead of sticking to it.
-            if (scene.canStand(eye.x + step.x, eye.z)) eye.x += step.x;
-            if (scene.canStand(eye.x, eye.z + step.z)) eye.z += step.z;
+            // If a door closed on you while you stood in its doorway, you may still step out.
+            bool stuck = !scene.canStand(eye.x, eye.z);
+            if (stuck || scene.canStand(eye.x + step.x, eye.z)) eye.x += step.x;
+            if (stuck || scene.canStand(eye.x, eye.z + step.z)) eye.z += step.z;
         }
+
+        // ---- Doors swing, sounds follow the player ----
+        scene.update(dt);
+        sounds.update(scene, eye, dt);
 
         // ---- Camera ----
         int width, height;
@@ -121,8 +176,8 @@ int main(int argc, char** argv)
         glm::mat4 view;
         if (topView)
         {
-            camPos = glm::vec3(0.0f, 24.0f, -1.0f);   // above the middle of the building
-            view = glm::lookAt(camPos, glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0, 0, -1));
+            camPos = glm::vec3(-3.25f, 18.0f, -1.0f);   // above the middle of the building
+            view = glm::lookAt(camPos, glm::vec3(-3.25f, 0.0f, -1.0f), glm::vec3(0, 0, -1));
         }
         else
             view = glm::lookAt(camPos, camPos + front, glm::vec3(0, 1, 0));
@@ -147,22 +202,22 @@ int main(int argc, char** argv)
         litShader.setVec3("dirLight.ambient",   0.03f, 0.03f, 0.05f);
         litShader.setVec3("dirLight.diffuse",   0.10f, 0.12f, 0.20f);
         litShader.setVec3("dirLight.specular",  0.05f, 0.05f, 0.08f);
-        litShader.setFloat("dirLight.intensity", 1.0f);
+        litShader.setFloat("dirLight.intensity", LEVELS[moonLevel]);
 
-        // Ceiling lamps: warm white, fading over ~10 m.
+        // Ceiling lamps: the main light. Warm white, reaching about 30 m (Lab 5 table).
         const auto& lamps = scene.lampPositions();
         litShader.setInt("numPointLights", (int)lamps.size());
         for (int i = 0; i < (int)lamps.size(); i++)
         {
             std::string L = "pointLights[" + std::to_string(i) + "].";
-            litShader.setVec3(L + "position", lamps[i] - glm::vec3(0.0f, 0.2f, 0.0f));
+            litShader.setVec3(L + "position", lamps[i]);
             litShader.setFloat(L + "constant", 1.0f);
-            litShader.setFloat(L + "linear", 0.22f);
-            litShader.setFloat(L + "quadratic", 0.20f);
-            litShader.setVec3(L + "ambient", 0.04f, 0.04f, 0.035f);
-            litShader.setVec3(L + "diffuse", 1.0f, 0.95f, 0.8f);
-            litShader.setVec3(L + "specular", 0.6f, 0.6f, 0.5f);
-            litShader.setFloat(L + "intensity", 1.0f);
+            litShader.setFloat(L + "linear", 0.14f);
+            litShader.setFloat(L + "quadratic", 0.07f);
+            litShader.setVec3(L + "ambient", Scene1Corridor::LAMP_COLOR * 0.04f);
+            litShader.setVec3(L + "diffuse", Scene1Corridor::LAMP_COLOR * 0.65f);
+            litShader.setVec3(L + "specular", Scene1Corridor::LAMP_COLOR * 0.5f);
+            litShader.setFloat(L + "intensity", LEVELS[lampLevel]);
         }
 
         // Flashlight: follows the camera.
@@ -176,20 +231,15 @@ int main(int argc, char** argv)
         litShader.setVec3("spotLight.ambient", 0.0f, 0.0f, 0.0f);
         litShader.setVec3("spotLight.diffuse", 1.0f, 1.0f, 0.95f);
         litShader.setVec3("spotLight.specular", 1.0f, 1.0f, 1.0f);
-        litShader.setFloat("spotLight.intensity", (flashlightOn && !topView) ? 1.0f : 0.0f);
+        litShader.setFloat("spotLight.intensity", topView ? 0.0f : LEVELS[torchLevel]);
 
         scene.draw(litShader, !topView);
-
-        // ---- Lamp panels (unlit, glowing) ----
-        unlitShader.use();
-        unlitShader.setMat4("projection", projection);
-        unlitShader.setMat4("view", view);
-        if (!topView) scene.drawLamps(unlitShader);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
+    sounds.shutdown();
     glfwTerminate();
     return 0;
 }

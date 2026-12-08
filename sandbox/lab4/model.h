@@ -43,10 +43,19 @@ public:
 
     // Member B: diffuseOverride is a texture file name in the model's folder.
     // When given, every mesh uses it instead of whatever the model file says.
-    Model(const std::string& path, const std::string& diffuseOverride = "")
+    // If it contains "{material}", each mesh instead gets the file named after its own
+    // material, e.g. "Lamp_{material}_Diffuse.png" -> "Lamp_Cable_Diffuse.png".
+    // recomputeNormals: ignore the file's normals and rebuild them from the triangles
+    // (for models whose normals are broken, e.g. the door).
+    Model(const std::string& path, const std::string& diffuseOverride = "", bool recomputeNormals = false)
+        : fixNormals(recomputeNormals)
     {
         directory = path.substr(0, path.find_last_of('/'));
-        if (!diffuseOverride.empty())
+        if (diffuseOverride.find("{material}") != std::string::npos)
+        {
+            overridePattern = diffuseOverride;
+        }
+        else if (!diffuseOverride.empty())
         {
             overrideTexture.id = TextureFromFile(diffuseOverride.c_str(), directory);
             overrideTexture.type = "texture_diffuse";
@@ -71,7 +80,82 @@ public:
 
 private:
     bool useOverride = false;   // Member B
+    bool fixNormals = false;    // Member B
     Texture overrideTexture;    // Member B
+    std::string overridePattern;   // Member B: "...{material}..." per-material texture names
+
+    // Member B: rebuilds each vertex normal as the average of the triangles around it.
+    // A triangle's normal is the cross product of two of its edges; which way it points
+    // depends on the order the file lists the corners in, and files differ. So afterwards,
+    // check: on a closed part, normals should point away from its centre. If most point
+    // towards it, they were built inside-out and are all flipped.
+    static void recomputeNormals(std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices, bool /*mirrored*/)
+    {
+        for (Vertex& v : vertices) v.Normal = glm::vec3(0.0f);
+        for (size_t i = 0; i + 2 < indices.size(); i += 3)
+        {
+            Vertex& a = vertices[indices[i]];
+            Vertex& b = vertices[indices[i + 1]];
+            Vertex& c = vertices[indices[i + 2]];
+            glm::vec3 n = glm::cross(b.Position - a.Position, c.Position - a.Position);
+            a.Normal += n; b.Normal += n; c.Normal += n;
+        }
+        glm::vec3 centre(0.0f);
+        for (Vertex& v : vertices)
+        {
+            v.Normal = glm::length(v.Normal) > 0.0f ? glm::normalize(v.Normal) : glm::vec3(0, 1, 0);
+            centre += v.Position;
+        }
+        centre /= (float)vertices.size();
+
+        int outward = 0;
+        for (const Vertex& v : vertices)
+            if (glm::dot(v.Normal, v.Position - centre) > 0.0f) outward++;
+        if (outward * 2 < (int)vertices.size())
+            for (Vertex& v : vertices) v.Normal = -v.Normal;
+    }
+
+    // Member B: some downloaded models have no real texture coordinates (all 0), so every
+    // point reads the same texel and the part looks like one flat colour. For those, project
+    // the texture onto the part like a box: each vertex uses the two position axes that lie
+    // across the face it belongs to (the ones its normal does not point along).
+    static void generateUVsIfMissing(std::vector<Vertex>& vertices)
+    {
+        if (vertices.empty()) return;
+        glm::vec2 first = vertices[0].TexCoords;
+        for (const Vertex& v : vertices)
+            if (v.TexCoords != first) return;   // has real UVs: leave them alone
+
+        glm::vec3 lo(1e30f), hi(-1e30f);
+        for (const Vertex& v : vertices) { lo = glm::min(lo, v.Position); hi = glm::max(hi, v.Position); }
+        glm::vec3 size = hi - lo;
+        float longest = glm::max(size.x, glm::max(size.y, size.z));
+        if (longest <= 0.0f) return;
+
+        for (Vertex& v : vertices)
+        {
+            glm::vec3 p = (v.Position - lo) / longest;   // 0..1 across the part's longest side
+            glm::vec3 n = glm::abs(v.Normal);
+            if (n.x >= n.y && n.x >= n.z)      v.TexCoords = glm::vec2(p.z, p.y);   // faces looking along X
+            else if (n.y >= n.x && n.y >= n.z) v.TexCoords = glm::vec2(p.x, p.z);   // faces looking up/down
+            else                               v.TexCoords = glm::vec2(p.x, p.y);   // faces looking along Z
+        }
+    }
+
+    // Member B: the texture for one material, using overridePattern (loaded once, then cached).
+    Texture materialTexture(const std::string& materialName)
+    {
+        std::string file = overridePattern;
+        file.replace(file.find("{material}"), 10, materialName);
+        for (const Texture& t : textures_loaded)
+            if (t.path == file) return t;
+        Texture t;
+        t.id = TextureFromFile(file.c_str(), directory);
+        t.type = "texture_diffuse";
+        t.path = file;
+        if (t.id != 0) textures_loaded.push_back(t);
+        return t;
+    }
 
     void loadModel(const std::string& path)
     {
@@ -158,14 +242,28 @@ private:
                 indices.push_back(face.mIndices[j]);
         }
 
+        if (fixNormals)   // Member B
+            recomputeNormals(vertices, indices, transform.Determinant() < 0.0f);
+        generateUVsIfMissing(vertices);   // Member B
+
         if (useOverride)   // Member B: one texture for the whole model
         {
             textures.push_back(overrideTexture);
+        }
+        else if (!overridePattern.empty() && mesh->mMaterialIndex < scene->mNumMaterials)
+        {
+            // Member B: texture named after this mesh's material
+            Texture t = materialTexture(scene->mMaterials[mesh->mMaterialIndex]->GetName().C_Str());
+            if (t.id != 0) textures.push_back(t);
         }
         else if (mesh->mMaterialIndex < scene->mNumMaterials)
         {
             aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
             auto diffuseMaps = loadMaterialTextures(material, aiTextureType_DIFFUSE, "texture_diffuse");
+            // Member B: PBR files (Maya aiStandardSurface, glTF) often store the colour
+            // texture as "base colour" instead of "diffuse" (Member C's loader does the same).
+            if (diffuseMaps.empty())
+                diffuseMaps = loadMaterialTextures(material, aiTextureType_BASE_COLOR, "texture_diffuse");
             textures.insert(textures.end(), diffuseMaps.begin(), diffuseMaps.end());
             // Member B: specular maps skipped, our shader uses material.specularStrength.
         }
