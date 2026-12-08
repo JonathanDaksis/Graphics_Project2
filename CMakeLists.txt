@@ -75,12 +75,14 @@ FetchContent_MakeAvailable(assimp)
 add_executable(b_sandbox
   sandbox/b_main.cpp
   external/glad/src/glad.c
+  external/miniaudio/miniaudio.c   # sound (MP3 playback)
 )
 
 target_include_directories(b_sandbox PRIVATE
   src
   sandbox   # for lab4/model.h, the stand-in model loader
   external/glad/include
+  external/miniaudio
   external/stb
 )
 
