@@ -142,3 +142,31 @@ elseif(APPLE)
 else()
   target_link_libraries(c_sandbox PRIVATE GL dl pthread)
 endif()
+
+# ---- Scene 2: the Morgue (Member C) ----
+# The game links this: target_link_libraries(<target> PRIVATE scene2)
+add_library(scene2 STATIC
+  src/scenes/scene2/Scene2Morgue.cpp
+  src/scenes/scene2/MorgueObjects.cpp
+)
+target_include_directories(scene2 PUBLIC src)
+target_link_libraries(scene2 PUBLIC model_loader)
+target_compile_definitions(scene2 PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+
+# ---- Member C scene sandbox: walk through the Morgue and try its interactions ----
+add_executable(c_scene
+  sandbox/c_scene.cpp
+  external/glad/src/glad.c
+)
+target_link_libraries(c_scene PRIVATE glfw glm_headers scene2)
+target_compile_definitions(c_scene PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+if(MINGW)
+  target_link_options(c_scene PRIVATE -static)
+endif()
+if(WIN32)
+  target_link_libraries(c_scene PRIVATE opengl32)
+elseif(APPLE)
+  target_link_libraries(c_scene PRIVATE "-framework OpenGL")
+else()
+  target_link_libraries(c_scene PRIVATE GL dl pthread)
+endif()
