@@ -58,6 +58,10 @@ public:
     virtual ~Scene() = default;
 };
 
-// Shader uniforms (Member B publishes the final list on day 1):
-//   uModel, uView, uProjection, uViewPos, uTint, texture_diffuse1,
-//   dirLight.*, pointLight.*, spotLight.*
+// Shader uniforms, as used by Member B's shaders/lit.vert and shaders/lit.frag:
+//   model, view, projection             (mat4, lit.vert)
+//   viewPos                             (vec3, camera position)
+//   tint, tintAmount                    (vec3, float: colour-change interactions; tintAmount 0 = off)
+//   material.texture_diffuse1           (set by Mesh::draw)
+//   material.specularStrength, material.shininess
+//   dirLight.*, pointLights[i].* + numPointLights, spotLight.*   (each light has an `intensity`)

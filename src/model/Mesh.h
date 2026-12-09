@@ -34,8 +34,8 @@ public:
          std::vector<Texture> textures, std::string name);
 
     // Binds this mesh's textures, then draws it with whatever program is in use.
-    // Samplers are named texture_diffuse1, texture_diffuse2, ..., texture_specular1, ...
-    // (the names agreed in Contract.h). program is the shader's GL id (shader.ID).
+    // Samplers are named material.texture_diffuse1, material.texture_diffuse2, ...,
+    // material.texture_specular1, ... (as in Member B's lit.frag). program is the shader's GL id (shader.ID).
     void draw(unsigned int program) const;
 
 private:
