@@ -13,8 +13,8 @@
 
 #include "model/Model.h"
 
-// A throwaway test shader: texture x one simple light. Uses the uniform names agreed in
-// Contract.h (uModel, uView, uProjection, texture_diffuse1). Member B's lit shader replaces it.
+// A throwaway test shader: texture x one simple light. Uses the same uniform names as
+// Member B's lit.frag (model, view, projection, material.texture_diffuse1).
 const char* vertexShaderSource = R"(
 #version 330 core
 layout (location = 0) in vec3 aPos;
@@ -24,15 +24,15 @@ layout (location = 2) in vec2 aTexCoords;
 out vec3 Normal;
 out vec2 TexCoords;
 
-uniform mat4 uModel;
-uniform mat4 uView;
-uniform mat4 uProjection;
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
 
 void main()
 {
-    Normal = mat3(transpose(inverse(uModel))) * aNormal;
+    Normal = mat3(transpose(inverse(model))) * aNormal;
     TexCoords = aTexCoords;
-    gl_Position = uProjection * uView * uModel * vec4(aPos, 1.0);
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
 }
 )";
 
@@ -42,11 +42,12 @@ in vec3 Normal;
 in vec2 TexCoords;
 out vec4 FragColor;
 
-uniform sampler2D texture_diffuse1;
+struct Material { sampler2D texture_diffuse1; };
+uniform Material material;
 
 void main()
 {
-    vec3 tex = texture(texture_diffuse1, TexCoords).rgb;
+    vec3 tex = texture(material.texture_diffuse1, TexCoords).rgb;
     float diff = max(dot(normalize(Normal), normalize(vec3(0.4, 1.0, 0.6))), 0.0);
     FragColor = vec4(tex * (0.3 + 0.7 * diff), 1.0);
 }
@@ -168,9 +169,9 @@ int main(int argc, char** argv)
         glm::mat4 view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
 
         glUseProgram(program);
-        glUniformMatrix4fv(glGetUniformLocation(program, "uProjection"), 1, GL_FALSE, glm::value_ptr(projection));
-        glUniformMatrix4fv(glGetUniformLocation(program, "uView"), 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(program, "uModel"), 1, GL_FALSE, glm::value_ptr(fit));
+        glUniformMatrix4fv(glGetUniformLocation(program, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+        glUniformMatrix4fv(glGetUniformLocation(program, "view"), 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(glGetUniformLocation(program, "model"), 1, GL_FALSE, glm::value_ptr(fit));
         model.draw(program);
 
         glfwSwapBuffers(window);

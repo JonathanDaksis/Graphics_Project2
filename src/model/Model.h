@@ -10,7 +10,7 @@
 // Usage:
 //   Model table(PROJECT_ROOT "/assets/scene2/autopsy_table/table.fbx");
 //   glm::mat4 m = translate * rotate * scale * table.fitToHeight(0.9f);
-//   shader.setMat4("uModel", m);
+//   shader.setMat4("model", m);
 //   table.draw(shader.ID);
 
 #include "model/Mesh.h"
