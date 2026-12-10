@@ -3,16 +3,17 @@
 //
 // Layout (metres, Y up, floor at y = 0, seen from above; -Z is "north", the door is south):
 //
-//   z = -5  +-------------------------------------------+
-//           | fridge                    shelf             |
-//           | (built     autopsy table + body             | sink
-//           |  into the  lamp over its head end, cart     |
-//           |  wall)                                      |
-//           | gurney                             cleaning |
-//   z =  5  +--------------[door]---- X-ray viewer -----+
-//         x = -7                                      x = 7
+//   z = -3.5  +--------------------------------------+
+//             | fridge          shelf                 |
+//             | (built into     table + body,    cart | sink
+//             |  the wall)      lamp over its         |
+//             |                 head end              |
+//             | gurney                       cleaning |
+//   z =  3.5  +------[door]----- X-ray viewer -------+
+//           x = -4.5                               x = 4.5
 //
-// Spawn at the door, (0, 0, 4), facing -Z.
+// Spawn just inside the door, (-0.9, 0, 2.7), facing -Z: the autopsy table straight ahead,
+// the cold store on the left.
 
 #include "Contract.h"
 #include "render/Box.h"
@@ -30,11 +31,12 @@ class Shader;
 class Scene2Morgue : public Scene {
 public:
     // ---- Room size ----
-    static constexpr float X_MIN = -7.0f, X_MAX = 7.0f;
-    static constexpr float Z_MIN = -5.0f, Z_MAX = 5.0f;
+    static constexpr float X_MIN = -4.5f, X_MAX = 4.5f;
+    static constexpr float Z_MIN = -3.5f, Z_MAX = 3.5f;
     static constexpr float HEIGHT = 3.0f;   // ceiling
     static constexpr float WALL = 0.2f;     // wall thickness (centred on the lines above)
-    static constexpr float TABLE_X = 0.0f, TABLE_Z = -1.0f;   // autopsy table centre
+    static constexpr float TABLE_X = 0.6f, TABLE_Z = -0.9f;   // autopsy table centre
+    static constexpr float DOOR_X = -0.9f;                     // door centre, in the south wall
 
     // Pale green fluorescent light, used for the lamp's light and its glowing bulb.
     static constexpr glm::vec3 LAMP_COLOR{ 0.70f, 1.0f, 0.78f };
@@ -49,7 +51,7 @@ public:
     void update(const FrameContext& f) override;
     void draw(Shader& s) override;
     Bounds bounds() const override;
-    glm::vec3 spawnPoint() const override { return glm::vec3(0.0f, 0.0f, 4.0f); }
+    glm::vec3 spawnPoint() const override { return glm::vec3(DOOR_X, 0.0f, Z_MAX - 0.8f); }
     SceneLights lights() const override;
     std::vector<Interactable*>& interactables() override { return objects; }
 
@@ -66,6 +68,9 @@ private:
     std::vector<Box> builtInBoxes;          // the wall around the fridge (side, and above it)
     float tableTop = 0.9f;                  // height of the autopsy table's top, metres
     unsigned int floorTex = 0, wallTex = 0;
+    // The door (south wall): built from boxes like the walls, one list per texture.
+    std::vector<Box> doorLeaf, doorFrame, doorPlates, doorGlass;
+    unsigned int doorLeafTex = 0, doorFrameTex = 0, doorPlateTex = 0, doorGlassTex = 0;
     glm::vec3 camPos{ 0.0f, 1.7f, 4.0f };   // last camera position, from update()
 
     // The interactive objects and the models they draw.
@@ -91,6 +96,7 @@ private:
                     bool byLength = false, glm::vec3 stretch = glm::vec3(1.0f), bool isStatic = true);
 
     void buildRoom();
+    void buildDoor();
     void placeFurniture();
     void setUpFridge();
     void setUpInteractions();

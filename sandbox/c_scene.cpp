@@ -159,9 +159,10 @@ int main(int argc, char** argv)
         // ---- Normal camera pose for the current view ----
         glm::vec3 roomMid((b.minX + b.maxX) * 0.5f, 0.0f, (b.minZ + b.maxZ) * 0.5f);
         glm::vec3 navPos, navTarget;
-        if (view == 't')      { navPos = roomMid + glm::vec3(0.0f, 19.0f, 0.01f); navTarget = roomMid; }
-        else if (view == 'f') { navPos = roomMid + glm::vec3(0.0f, 6.0f, 17.0f);  navTarget = roomMid + glm::vec3(0, 1.0f, 0); }
-        else if (view == 'g') { navPos = roomMid + glm::vec3(19.0f, 6.0f, 0.0f);  navTarget = roomMid + glm::vec3(0, 1.0f, 0); }
+        float span = glm::max(b.maxX - b.minX, b.maxZ - b.minZ);   // frame the whole room
+        if (view == 't')      { navPos = roomMid + glm::vec3(0.0f, span * 1.5f, 0.01f);        navTarget = roomMid; }
+        else if (view == 'f') { navPos = roomMid + glm::vec3(0.0f, span * 0.45f, span * 1.35f); navTarget = roomMid + glm::vec3(0, 1.0f, 0); }
+        else if (view == 'g') { navPos = roomMid + glm::vec3(span * 1.45f, span * 0.45f, 0.0f); navTarget = roomMid + glm::vec3(0, 1.0f, 0); }
         else                  { navPos = feet + glm::vec3(0.0f, EYE, 0.0f);       navTarget = navPos + front(); }
 
         // ---- Interaction: start, fly in, run, fly back, reset ----

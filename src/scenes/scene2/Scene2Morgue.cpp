@@ -82,6 +82,47 @@ void Scene2Morgue::buildRoom()
     wallSouth.emplace_back(glm::vec3(X_MIN - h, 0.0f, Z_MAX - h), glm::vec3(X_MAX + h, HEIGHT, Z_MAX + h), 1.5f);
     wallWest.emplace_back(glm::vec3(X_MIN - h, 0.0f, Z_MIN), glm::vec3(X_MIN + h, HEIGHT, Z_MAX), 1.5f);
     wallEast.emplace_back(glm::vec3(X_MAX - h, 0.0f, Z_MIN), glm::vec3(X_MAX + h, HEIGHT, Z_MAX), 1.5f);
+
+    buildDoor();
+}
+
+// A closed steel door in the south wall, the way the player came in: a worn steel leaf in a
+// green-painted frame, with a small dark window, a push plate and a kick plate. Each piece
+// stands a few millimetres proud of the one behind it, so the surfaces never z-fight.
+void Scene2Morgue::buildDoor()
+{
+    doorLeafTex  = loadTexture(assetPath("room/door_leaf.jpg"));
+    doorFrameTex = loadTexture(assetPath("room/door_frame.jpg"));
+    doorPlateTex = loadTexture(assetPath("room/door_plate.jpg"));
+    doorGlassTex = solidColorTexture(glm::vec3(0.03f, 0.04f, 0.05f));   // dark wired glass
+    if (doorLeafTex == 0)  doorLeafTex = placeholderTexture();
+    if (doorFrameTex == 0) doorFrameTex = placeholderTexture();
+    if (doorPlateTex == 0) doorPlateTex = placeholderTexture();
+
+    const float face = Z_MAX - WALL / 2.0f;           // the wall's inner face
+    const float halfW = 0.5f, height = 2.1f;          // the leaf: 1.0 m x 2.1 m
+    const float frameW = 0.08f;
+    const float x0 = DOOR_X - halfW, x1 = DOOR_X + halfW;
+
+    // Leaf, 4 cm thick, against the wall.
+    doorLeaf.emplace_back(glm::vec3(x0, 0.0f, face - 0.04f), glm::vec3(x1, height, face), 1.0f);
+
+    // Frame: two sides and a head, standing 6 cm out from the wall.
+    doorFrame.emplace_back(glm::vec3(x0 - frameW, 0.0f, face - 0.06f), glm::vec3(x0, height + frameW, face), 0.5f);
+    doorFrame.emplace_back(glm::vec3(x1, 0.0f, face - 0.06f), glm::vec3(x1 + frameW, height + frameW, face), 0.5f);
+    doorFrame.emplace_back(glm::vec3(x0, height, face - 0.06f), glm::vec3(x1, height + frameW, face), 0.5f);
+
+    // On the leaf's room side (5 mm proud of it): window, push plate, kick plate.
+    const float z0 = face - 0.045f, z1 = face - 0.04f;
+    doorGlass.emplace_back(glm::vec3(DOOR_X - 0.15f, 1.35f, z0), glm::vec3(DOOR_X + 0.15f, 1.80f, z1), 1.0f);
+    // A thin steel surround for the window.
+    const float rim = 0.03f, gz0 = face - 0.05f;
+    doorPlates.emplace_back(glm::vec3(DOOR_X - 0.15f - rim, 1.35f - rim, gz0), glm::vec3(DOOR_X + 0.15f + rim, 1.35f, z1), 0.5f);
+    doorPlates.emplace_back(glm::vec3(DOOR_X - 0.15f - rim, 1.80f, gz0), glm::vec3(DOOR_X + 0.15f + rim, 1.80f + rim, z1), 0.5f);
+    doorPlates.emplace_back(glm::vec3(DOOR_X - 0.15f - rim, 1.35f, gz0), glm::vec3(DOOR_X - 0.15f, 1.80f, z1), 0.5f);
+    doorPlates.emplace_back(glm::vec3(DOOR_X + 0.15f, 1.35f, gz0), glm::vec3(DOOR_X + 0.15f + rim, 1.80f, z1), 0.5f);
+    doorPlates.emplace_back(glm::vec3(x0 + 0.08f, 0.95f, z0), glm::vec3(x0 + 0.20f, 1.35f, z1), 0.5f);   // push plate
+    doorPlates.emplace_back(glm::vec3(x0 + 0.04f, 0.02f, z0), glm::vec3(x1 - 0.04f, 0.27f, z1), 0.5f);   // kick plate
 }
 
 void Scene2Morgue::placeFurniture()
@@ -94,17 +135,17 @@ void Scene2Morgue::placeFurniture()
     tableTop = glm::vec3(table * glm::vec4(0.0f, loadModel("autopsy_table/model.glb")->boundsMax.y, 0.0f, 1.0f)).y;
 
     // Instrument cart beside the table, the weighing scale on top of it.
-    glm::mat4 cart = place("medical_cart/model.glb", 1.0f, { 1.9f, 0.0f, -1.3f }, -90.0f);
+    glm::mat4 cart = place("medical_cart/model.glb", 1.0f, { TABLE_X + 1.8f, 0.0f, TABLE_Z - 0.2f }, -90.0f);
     float cartTop = glm::vec3(cart * glm::vec4(0.0f, loadModel("medical_cart/model.glb")->boundsMax.y, 0.0f, 1.0f)).y;
-    place("weighing_scale/model.glb", 0.45f, { 1.9f, cartTop, -1.3f }, -90.0f);
+    place("weighing_scale/model.glb", 0.45f, { TABLE_X + 1.8f, cartTop, TABLE_Z - 0.2f }, -90.0f);
 
     // Steel shelf against the back wall, sink on the east wall, cleaning cart in the corner.
-    place("steel_shelf/model.glb", 1.9f, { 3.8f, 0.0f, Z_MIN + wallIn + 0.32f });
-    place("metal_sink/scene.gltf", 0.8f, { X_MAX - wallIn - 0.3f, 0.25f, -1.5f }, -90.0f);
-    place("cleaning_cart/model.glb", 1.1f, { 5.6f, 0.0f, 3.9f }, -135.0f);
+    place("steel_shelf/model.glb", 1.9f, { 2.6f, 0.0f, Z_MIN + wallIn + 0.32f });
+    place("metal_sink/scene.gltf", 0.8f, { X_MAX - wallIn - 0.3f, 0.25f, -1.6f }, -90.0f);
+    place("cleaning_cart/model.glb", 1.1f, { X_MAX - 0.9f, 0.0f, Z_MAX - 0.8f }, -135.0f);
 
-    // Empty transport gurney by the door, on the fridge's side of the room.
-    place("gurney/model.glb", 1.9f, { -4.6f, 0.0f, 3.4f }, 0.0f, true);
+    // Empty transport gurney in the south-west corner, beside the door.
+    place("gurney/model.glb", 1.9f, { X_MIN + 1.3f, 0.0f, Z_MAX - 0.9f }, 0.0f, true);
 }
 
 // The refrigerator file holds two units and a loading trolley. We draw one unit against the
@@ -287,10 +328,10 @@ void Scene2Morgue::setUpInteractions()
         objects.push_back(&lamp);
     }
 
-    // ---- X-ray viewer on the south wall, near the door ----
+    // ---- X-ray viewer on the south wall, right of the door ----
     {
         xrayModel = loadModel("xray_viewer/scene.gltf");
-        glm::vec3 base(3.0f, 1.15f, Z_MAX - WALL / 2.0f - 0.12f);
+        glm::vec3 base(DOOR_X + 2.9f, 1.15f, Z_MAX - WALL / 2.0f - 0.12f);
         xrayMatrix = place("xray_viewer/scene.gltf", 1.4f, base, 180.0f, true, glm::vec3(1.0f), false);
         glm::vec3 mid = base + glm::vec3(0.0f, 0.35f, 0.0f);
         xray.position = mid;
@@ -348,7 +389,20 @@ void Scene2Morgue::draw(Shader& s)
     // A wall is drawn only when the camera is on the room's side of it, so the Top, Front
     // and Side views can look in from outside the room. The ceiling likewise.
     if (camPos.z > Z_MIN) for (const Box& b : wallNorth) b.draw();
-    if (camPos.z < Z_MAX) for (const Box& b : wallSouth) b.draw();
+    if (camPos.z < Z_MAX)
+    {
+        for (const Box& b : wallSouth) b.draw();
+        // The door hangs on the south wall, so it hides with it.
+        glBindTexture(GL_TEXTURE_2D, doorLeafTex);
+        for (const Box& b : doorLeaf) b.draw();
+        glBindTexture(GL_TEXTURE_2D, doorFrameTex);
+        for (const Box& b : doorFrame) b.draw();
+        glBindTexture(GL_TEXTURE_2D, doorPlateTex);
+        for (const Box& b : doorPlates) b.draw();
+        glBindTexture(GL_TEXTURE_2D, doorGlassTex);
+        for (const Box& b : doorGlass) b.draw();
+        glBindTexture(GL_TEXTURE_2D, wallTex);
+    }
     if (camPos.x > X_MIN) for (const Box& b : wallWest)  b.draw();
     if (camPos.x < X_MAX) for (const Box& b : wallEast)  b.draw();
     if (camPos.y < HEIGHT) for (const Box& b : ceilingBoxes) b.draw();

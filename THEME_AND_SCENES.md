@@ -13,7 +13,7 @@
 |---|---|---|
 | **Owner** | Member B | Member C |
 | **Mood** | Long, quiet room with beds, moonlight through tall windows | Cold, tiled basement room, green fluorescent light |
-| **Room size** | about 16 m (X) × 10 m (Z), ceiling 3.5 m | about 14 m (X) × 10 m (Z), ceiling 3 m |
+| **Room size** | about 16 m (X) × 10 m (Z), ceiling 3.5 m | 9 m (X) × 7 m (Z), ceiling 3 m |
 | **Ground** | Textured floor plane (old linoleum / worn tiles) | Textured floor plane (wet white tiles) |
 | **Walls** | Textured walls on all 4 sides (peeling paint) | Textured walls on all 4 sides (dirty tiles) |
 | **Switch key** | `1` | `2` |
@@ -94,7 +94,7 @@ The ward uses translation, rotation and colour change, so it meets the "multiple
 ## 4. Scene 2: Morgue (Member C)
 
 ### 4.1 Layout
-A tiled basement room. The wall of body drawers (cold storage) runs along one side. The autopsy table with the surgical lamp is in the centre. Sinks and shelves are on the opposite wall. The X-ray lightbox hangs near the door. The player spawns at the door, at about `(0, 0, 4)`, facing −Z.
+A tiled basement room. The wall of body drawers (cold storage) is built into the west wall, in the north-west corner. The autopsy table, with the covered body on it and the surgical lamp over its head end, is in the centre. The shelf is on the north wall and the sink on the east wall. The steel door is in the south wall, with the X-ray lightbox beside it. The player spawns just inside the door, at `(-0.9, 0, 2.7)`, facing −Z.
 
 ### 4.2 Models (minimum 8; this list has 10)
 
