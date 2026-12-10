@@ -89,7 +89,9 @@ void Scene2Morgue::placeFurniture()
     const float wallIn = WALL / 2.0f;   // distance from a wall's centre line to its inner face
 
     // Autopsy table in the middle, 2.2 m long, raised to a working height of about 0.9 m.
-    place("autopsy_table/model.glb", 2.2f, { 0.0f, 0.0f, -1.0f }, 0.0f, true, { 1.0f, 1.35f, 1.0f });
+    // The covered body lies on it (interactive, see setUpInteractions).
+    glm::mat4 table = place("autopsy_table/model.glb", 2.2f, { TABLE_X, 0.0f, TABLE_Z }, 0.0f, true, { 1.0f, 1.35f, 1.0f });
+    tableTop = glm::vec3(table * glm::vec4(0.0f, loadModel("autopsy_table/model.glb")->boundsMax.y, 0.0f, 1.0f)).y;
 
     // Instrument cart beside the table, the weighing scale on top of it.
     glm::mat4 cart = place("medical_cart/model.glb", 1.0f, { 1.9f, 0.0f, -1.3f }, -90.0f);
@@ -101,8 +103,8 @@ void Scene2Morgue::placeFurniture()
     place("metal_sink/scene.gltf", 0.8f, { X_MAX - wallIn - 0.3f, 0.25f, -1.5f }, -90.0f);
     place("cleaning_cart/model.glb", 1.1f, { 5.6f, 0.0f, 3.9f }, -135.0f);
 
-    // Gurney near the drawers; the covered body lies on it (interactive, see setUpInteractions).
-    place("gurney/model.glb", 1.9f, { -4.0f, 0.0f, 2.6f }, 0.0f, true);
+    // Empty transport gurney by the door, on the fridge's side of the room.
+    place("gurney/model.glb", 1.9f, { -4.6f, 0.0f, 3.4f }, 0.0f, true);
 }
 
 // The refrigerator file holds two units and a loading trolley. We draw one unit against the
@@ -164,7 +166,8 @@ void Scene2Morgue::setUpFridge()
     float width = (front.x != 0.0f) ? size.z : size.x;
     float yaw = std::atan2(front.z, front.x);   // turns the file's front onto +X
     glm::vec3 bottomCentre((bMin.x + bMax.x) * 0.5f, bMin.y, (bMin.z + bMax.z) * 0.5f);
-    glm::vec3 pos(X_MIN + WALL / 2.0f + depth / 2.0f + 0.02f, 0.0f, -1.6f);
+    // In the north-west corner: back against the west wall, one end against the north wall.
+    glm::vec3 pos(X_MIN + WALL / 2.0f + depth / 2.0f + 0.02f, 0.0f, Z_MIN + WALL / 2.0f + width / 2.0f + 0.02f);
 
     fridgeMatrix = glm::translate(glm::mat4(1.0f), pos);
     fridgeMatrix = glm::rotate(fridgeMatrix, yaw, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -172,6 +175,13 @@ void Scene2Morgue::setUpFridge()
     fridgeMatrix = glm::translate(fridgeMatrix, -bottomCentre);
     std::cout << "  morgue_fridge (one unit): " << width << " m wide x " << size.y << " m x "
               << depth << " m deep" << std::endl;
+
+    // Built into the wall like a real cold store: a tiled wall closes the unit's open south
+    // end, and a tiled strip fills the gap above it up to the ceiling.
+    const float frontX = X_MIN + WALL / 2.0f + depth + 0.02f;
+    const float southZ = pos.z + width / 2.0f;
+    builtInBoxes.emplace_back(glm::vec3(X_MIN, 0.0f, southZ), glm::vec3(frontX + 0.05f, HEIGHT, southZ + WALL), 1.5f);
+    builtInBoxes.emplace_back(glm::vec3(X_MIN, size.y, Z_MIN), glm::vec3(frontX, HEIGHT, southZ), 1.5f);
 
     // 5. The interactive cell: the door nearest chest height in the middle of the unit.
     const Mesh* door = nullptr;
@@ -236,34 +246,28 @@ void Scene2Morgue::setUpInteractions()
         objects.push_back(&drawer);
     }
 
-    // ---- Covered body on the gurney ----
+    // ---- Covered body on the autopsy table (towards its foot end) ----
     {
-        Model* gurney = loadModel("gurney/model.glb");
         bodyModel = loadModel("covered_body/model.glb");
-        // Top of the gurney's mattress ("bedding" part), in metres.
-        float top = 0.8f;
-        glm::mat4 g = glm::translate(glm::mat4(1.0f), glm::vec3(-4.0f, 0.0f, 2.6f)) * gurney->fitToLength(1.9f);
-        for (const Mesh& m : gurney->meshes)
-            if (m.name.find("bedding") != std::string::npos)
-                top = glm::vec3(g * glm::vec4(centre(m).x, m.boundsMax.y, centre(m).z, 1.0f)).y;
-
-        glm::vec3 base(-4.0f, top, 2.6f);
-        body.placement = place("covered_body/model.glb", 1.8f, base, 0.0f, true, { 1.0f, 1.0f, 0.6f }, false);
+        glm::vec3 base(TABLE_X + 0.15f, tableTop, TABLE_Z);
+        // 1.7 m long; the sheet is spread wide in the file, so it is narrowed to the table.
+        body.placement = place("covered_body/model.glb", 1.7f, base, 0.0f, true, { 1.0f, 1.0f, 0.65f }, false);
         body.fixedPoint = base;
         body.position = base + glm::vec3(0.0f, 0.2f, 0.0f);
         body.range = 2.0f;
         body.maxAngleDeg = 35.0f;
         body.duration = 4.5f;
-        // From above, at an angle, from the room's side.
+        // From above, at an angle, from the table's north-east side.
         body.focusCamTarget = base + glm::vec3(0.0f, 0.15f, 0.0f);
         body.focusCamPos = base + glm::vec3(1.3f, 1.4f, -1.3f);
         objects.push_back(&body);
     }
 
-    // ---- Surgical lamp over the autopsy table ----
+    // ---- Surgical lamp over the head end of the autopsy table ----
+    // Stand at the table's head (west) end to use it; from the long side E picks the body.
     {
         const float hang = 1.25f;   // cord + shade, metres
-        glm::vec3 pivot(0.0f, HEIGHT, -1.0f);
+        glm::vec3 pivot(TABLE_X - 0.6f, HEIGHT, TABLE_Z);
         lampModel = loadModel("hanging_lamp/model.glb");
         lamp.placement = place("hanging_lamp/model.glb", hang, pivot - glm::vec3(0.0f, hang, 0.0f), 0.0f, false,
                                glm::vec3(1.0f), false);
@@ -271,14 +275,15 @@ void Scene2Morgue::setUpInteractions()
         lamp.bulbLocal = glm::vec3(0.0f);
         for (const Mesh& m : lampModel->meshes)
             if (m.name.find("Bulb") != std::string::npos) lamp.bulbLocal = centre(m);
-        glm::vec3 bulb = lamp.bulbPosition();
         lamp.position = glm::vec3(pivot.x, 1.2f, pivot.z);   // under the lamp, at table height
         lamp.range = 2.5f;
         lamp.maxAngleDeg = 45.0f;
         lamp.duration = 5.0f;
-        // Low, looking up at the lamp.
-        lamp.focusCamTarget = bulb + glm::vec3(0.0f, 0.15f, 0.0f);
-        lamp.focusCamPos = glm::vec3(pivot.x + 1.6f, 0.9f, pivot.z + 1.4f);
+        // Low and close, looking up at the whole lamp (cord and shade fill most of the view),
+        // side-on to the swing so it sweeps across the picture.
+        glm::vec3 lampMiddle = pivot - glm::vec3(0.0f, hang * 0.55f, 0.0f);
+        lamp.focusCamTarget = lampMiddle;
+        lamp.focusCamPos = lampMiddle + glm::vec3(1.0f, -1.0f, 0.9f);
         objects.push_back(&lamp);
     }
 
@@ -347,6 +352,9 @@ void Scene2Morgue::draw(Shader& s)
     if (camPos.x > X_MIN) for (const Box& b : wallWest)  b.draw();
     if (camPos.x < X_MAX) for (const Box& b : wallEast)  b.draw();
     if (camPos.y < HEIGHT) for (const Box& b : ceilingBoxes) b.draw();
+    // The fridge's side wall always; the strip above it hides with the ceiling (Top view).
+    if (!builtInBoxes.empty()) builtInBoxes[0].draw();
+    if (builtInBoxes.size() > 1 && camPos.y < HEIGHT) builtInBoxes[1].draw();
 
     // ---- Static models ----
     for (const Placed& p : placed)

@@ -4,11 +4,11 @@
 // Layout (metres, Y up, floor at y = 0, seen from above; -Z is "north", the door is south):
 //
 //   z = -5  +-------------------------------------------+
-//           | fridge       shelf                         |
-//           | (drawers)          autopsy table           | sink
-//           |                    + lamp above + cart     |
-//           | gurney + body                              |
-//           |                                   cleaning |
+//           | fridge                    shelf             |
+//           | (built     autopsy table + body             | sink
+//           |  into the  lamp over its head end, cart     |
+//           |  wall)                                      |
+//           | gurney                             cleaning |
 //   z =  5  +--------------[door]---- X-ray viewer -----+
 //         x = -7                                      x = 7
 //
@@ -34,9 +34,16 @@ public:
     static constexpr float Z_MIN = -5.0f, Z_MAX = 5.0f;
     static constexpr float HEIGHT = 3.0f;   // ceiling
     static constexpr float WALL = 0.2f;     // wall thickness (centred on the lines above)
+    static constexpr float TABLE_X = 0.0f, TABLE_Z = -1.0f;   // autopsy table centre
 
     // Pale green fluorescent light, used for the lamp's light and its glowing bulb.
     static constexpr glm::vec3 LAMP_COLOR{ 0.70f, 1.0f, 0.78f };
+
+    Scene2Morgue() = default;
+    // interactables() hands out pointers to this object's members, so a copy would point
+    // into the original. Not copyable: keep the scene where it was created (e.g. new / unique_ptr).
+    Scene2Morgue(const Scene2Morgue&) = delete;
+    Scene2Morgue& operator=(const Scene2Morgue&) = delete;
 
     void load() override;
     void update(const FrameContext& f) override;
@@ -56,6 +63,8 @@ private:
     // outside it (the Top / Front / Side views look in from outside the room).
     std::vector<Box> floorBoxes, ceilingBoxes;
     std::vector<Box> wallNorth, wallSouth, wallWest, wallEast;
+    std::vector<Box> builtInBoxes;          // the wall around the fridge (side, and above it)
+    float tableTop = 0.9f;                  // height of the autopsy table's top, metres
     unsigned int floorTex = 0, wallTex = 0;
     glm::vec3 camPos{ 0.0f, 1.7f, 4.0f };   // last camera position, from update()
 
