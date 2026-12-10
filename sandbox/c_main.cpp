@@ -99,6 +99,11 @@ void framebufferSizeCallback(GLFWwindow* window, int width, int height)
 
 int main(int argc, char** argv)
 {
+    // c_sandbox --parts <model>: print each part's name and bounding box (in the file's units)
+    // and exit. Used to find hinges, pivots and moving parts while building a scene.
+    bool listParts = argc > 1 && std::string(argv[1]) == "--parts";
+    if (listParts) { argv++; argc--; }
+
     std::string modelPath = argc > 1 ? argv[1] : PROJECT_ROOT "/assets/scene2/test/model.obj";
     float height = argc > 2 ? std::stof(argv[2]) : 1.8f;
 
@@ -131,6 +136,15 @@ int main(int argc, char** argv)
 
     GLuint program = buildProgram();
     Model model(modelPath);
+
+    if (listParts)
+    {
+        for (const Mesh& mesh : model.meshes)
+            std::cout << mesh.name << "  min (" << mesh.boundsMin.x << ", " << mesh.boundsMin.y << ", " << mesh.boundsMin.z
+                      << ")  max (" << mesh.boundsMax.x << ", " << mesh.boundsMax.y << ", " << mesh.boundsMax.z << ")\n";
+        glfwTerminate();
+        return 0;
+    }
     glm::mat4 fit = model.fitToHeight(height);   // bottom centre at the origin, `height` m tall
 
     float yaw = 30.0f, pitch = 20.0f, distance = height * 2.5f;

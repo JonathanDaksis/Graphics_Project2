@@ -17,3 +17,6 @@ Models from Sketchfab, textures from Poly Haven. CC-BY and CC-BY-NC require cred
 | `xray_viewer` | [Medical X-ray Image Viewer - 200 Uploads!](https://sketchfab.com/3d-models/medical-x-ray-image-viewer-200-uploads-1caaa90f0e6b48d08109e517ddd8aab0) | re1monsen | CC Attribution |
 | `room/floor.jpg` | [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Poly Haven | CC0 |
 | `room/wall.jpg` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles) | Poly Haven | CC0 |
+| `room/door_leaf.jpg` | [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet) | Poly Haven | CC0 |
+| `room/door_frame.jpg` | [Green Metal Rust](https://polyhaven.com/a/green_metal_rust) | Poly Haven | CC0 |
+| `room/door_plate.jpg` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Poly Haven | CC0 |

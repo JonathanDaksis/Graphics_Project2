@@ -1,2 +1,5 @@
 floor.jpg: Worn Tile Floor, Poly Haven (CC0) https://polyhaven.com/a/worn_tile_floor
 wall.jpg: Long White Tiles, Poly Haven (CC0) https://polyhaven.com/a/long_white_tiles
+door_leaf.jpg: Rusty Metal Sheet, Poly Haven (CC0) https://polyhaven.com/a/rusty_metal_sheet
+door_frame.jpg: Green Metal Rust, Poly Haven (CC0) https://polyhaven.com/a/green_metal_rust
+door_plate.jpg: Metal Plate 02, Poly Haven (CC0) https://polyhaven.com/a/metal_plate_02
