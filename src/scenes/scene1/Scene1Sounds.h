@@ -6,8 +6,6 @@
 //   heart_monitor_horror.mp3   heart monitor            -        on
 //   mri.mp3                    MRI machine              on       on
 //   mri_horror.flac            MRI machine              -        on (on top of mri.mp3)
-//   light_normal.mp3           nearest ceiling lamp     on       fades out
-//   light_horror.mp3           nearest ceiling lamp     -        on
 //   ambience_horror.mp3        everywhere (background)  -        on
 //
 // How loud a sound is heard, worked out every frame from where the player is:
@@ -18,7 +16,6 @@
 //      sound passes through both rooms' doors.
 //   3. Changes are smoothed over a fraction of a second, so nothing clicks; horror
 //      switches crossfade over about a second.
-// The lamps swing in horror, so the light sound follows them.
 
 #include <glm/glm.hpp>
 #include <cstdlib>
@@ -41,15 +38,12 @@ public:
         sounds.add(dir + "/heart_monitor_horror.mp3",            0.0f, 1.0f, { heart });
         mriIdx = sounds.add(dir + "/mri.mp3",                    0.8f, 0.8f, { mri });
         sounds.add(dir + "/mri_horror.flac",                     0.0f, 1.0f, { mri });
-        lightIdx[0] = sounds.add(dir + "/light_normal.mp3",      0.6f, 0.0f, scene.lampPositions());
-        lightIdx[1] = sounds.add(dir + "/light_horror.mp3",      0.0f, 0.8f, scene.lampPositions());
         sounds.add(dir + "/ambience_horror.mp3",                 0.0f, 0.6f);
         return true;
     }
 
     void update(const Scene1Corridor& scene, glm::vec3 listener, float dt, bool horror)
     {
-        for (int i : lightIdx) sounds.setPlaces(i, scene.lampPositions());   // swinging lamps
         int listenerRoom = scene.roomAt(listener);
         sounds.update(dt, horror, [&](glm::vec3 place)
         {
@@ -70,7 +64,7 @@ public:
         {
             debugTimer = 0.0f;
             std::cout << "[Sound] room " << listenerRoom << "  heart monitor " << sounds.volume(heartIdx)
-                      << "  MRI " << sounds.volume(mriIdx) << "  lights " << sounds.volume(lightIdx[0]) << std::endl;
+                      << "  MRI " << sounds.volume(mriIdx) << std::endl;
         }
     }
 
@@ -79,6 +73,6 @@ public:
 
 private:
     LoopingSounds sounds;
-    int heartIdx = -1, mriIdx = -1, lightIdx[2] = { -1, -1 };
+    int heartIdx = -1, mriIdx = -1;
     float debugTimer = 0.0f;
 };
