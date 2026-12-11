@@ -80,13 +80,13 @@ add_executable(b_sandbox
 
 target_include_directories(b_sandbox PRIVATE
   src
-  sandbox   # for lab4/model.h, the stand-in model loader
   external/glad/include
   external/miniaudio
   external/stb
 )
 
-target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp)
+# model_loader: Scene 1's lab4 loader takes stb_image from it (compiled once, in Texture.cpp).
+target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp model_loader)
 
 # Lets the code find shaders/ and assets/ no matter which folder it runs from.
 target_compile_definitions(b_sandbox PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")

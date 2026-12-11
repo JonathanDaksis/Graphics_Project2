@@ -2,11 +2,13 @@
 // Not part of the final game (Member A owns src/main.cpp, the player and cameras).
 //
 // Keys:  W/S forward/back, A/D sideways, arrows turn/look, T top view on/off, Esc quit.
-//        E: open / close the room door you are standing near.
+//        E: interact (wheelchair, ceiling fan, heart monitor, entrance door) when close and facing it.
+//        The room doors open by themselves when you walk up to them.
 //        Mouse: hold the left button and drag to look around (like the arrows).
 //        I / O / P: cycle the moonlight / ceiling lamps / flashlight: 1 -> 0 -> 0.3 -> 0.7 -> 1.
 //        L: lamp colour drifts on its own.  H: horror mode (lights dim, flicker, red flashlight).
-// Optional start pose for screenshots:  b_sandbox.exe x z yawDeg pitchDeg   or   b_sandbox.exe top
+//        H: horror mode.
+// Command line (for screenshots):  b_sandbox [x z yawDeg pitchDeg] [top] [--horror] [--start N]
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -35,7 +37,33 @@ bool topView = false;
 Lights lights;          // I / O / P / L
 bool horror = false;    // H
 
-Scene1Corridor* scenePtr = nullptr;   // so the key callback can reach the doors
+Scene1Corridor* scenePtr = nullptr;
+
+// ---- Interaction (like Member A's system): E, fly the camera in, animate, fly back, reset ----
+Interactable* activeObj = nullptr;
+float activeTime = 0.0f;
+const float FLY = 0.8f;          // seconds for the camera to fly to the object and back
+bool interactPressed = false;    // E, handled in the loop
+
+// The nearest object whose range AND viewing angle both contain the player.
+Interactable* pickObject()
+{
+    glm::vec3 facing = glm::normalize(glm::vec3(cos(glm::radians(yaw)), 0.0f, sin(glm::radians(yaw))));
+    Interactable* best = nullptr;
+    float bestDist = 1e9f;
+    for (Interactable* o : scenePtr->interactables())
+    {
+        glm::vec3 to = o->position - eye;
+        to.y = 0.0f;   // measured on the floor
+        float dist = glm::length(to);
+        if (dist > o->range || dist < 1e-4f) continue;
+        if (glm::dot(facing, to / dist) < cos(glm::radians(o->maxAngleDeg))) continue;
+        if (dist < bestDist) { bestDist = dist; best = o; }
+    }
+    return best;
+}
+
+float ease(float x) { x = glm::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
 
 // ---- Mouse look: hold the left button and drag (Lab 4's isMousePressed idea) ----
 const float MOUSE_SENSITIVITY = 0.1f;   // degrees per pixel moved
@@ -80,7 +108,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int)
     if (key == GLFW_KEY_T) topView = !topView;
     if (key == GLFW_KEY_H) horror = !horror;
     lights.onKey(key);
-    if (key == GLFW_KEY_E && scenePtr) scenePtr->toggleNearestDoor(eye);
+    if (key == GLFW_KEY_E) interactPressed = true;
 }
 
 void framebufferSizeCallback(GLFWwindow*, int width, int height)
@@ -90,11 +118,19 @@ void framebufferSizeCallback(GLFWwindow*, int width, int height)
 
 int main(int argc, char** argv)
 {
-    if (argc == 2 && std::string(argv[1]) == "top") topView = true;
-    if (argc == 5)
+    int startObj = -1;   // --start N: run interaction N (1-4) at once, ignoring range and angle
+    for (int i = 1; i < argc; i++)
     {
-        eye.x = (float)atof(argv[1]); eye.z = (float)atof(argv[2]);
-        yaw = (float)atof(argv[3]); pitch = (float)atof(argv[4]);
+        std::string a = argv[i];
+        if (a == "top") topView = true;
+        else if (a == "--horror") horror = true;
+        else if (a == "--start" && i + 1 < argc) startObj = atoi(argv[++i]) - 1;
+        else if (i + 3 < argc)
+        {
+            eye.x = (float)atof(argv[i]); eye.z = (float)atof(argv[i + 1]);
+            yaw = (float)atof(argv[i + 2]); pitch = (float)atof(argv[i + 3]);
+            i += 3;
+        }
     }
 
     if (!glfwInit()) return -1;
@@ -135,50 +171,85 @@ int main(int argc, char** argv)
         lastFrame = now;
 
         // ---- Movement: time-based, and blocked by the scene's walk areas ----
-        const float moveSpeed = 2.5f, turnSpeed = 90.0f;
-        if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) yaw -= turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) yaw += turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) pitch += turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) pitch -= turnSpeed * dt;
-        pitch = glm::clamp(pitch, -80.0f, 80.0f);
-
-        glm::vec3 forward = glm::normalize(glm::vec3(cos(glm::radians(yaw)), 0.0f, sin(glm::radians(yaw))));
-        glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
-        glm::vec3 move(0.0f);
-        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) move += forward;
-        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) move -= forward;
-        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) move += right;
-        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) move -= right;
-        if (glm::length(move) > 0.0f)
+        if (!activeObj)
         {
-            glm::vec3 step = glm::normalize(move) * moveSpeed * dt;
-            // Try X and Z separately, so you slide along a wall instead of sticking to it.
-            // If a door closed on you while you stood in its doorway, you may still step out.
-            bool stuck = !scene.canStand(eye.x, eye.z);
-            if (stuck || scene.canStand(eye.x + step.x, eye.z)) eye.x += step.x;
-            if (stuck || scene.canStand(eye.x, eye.z + step.z)) eye.z += step.z;
+            const float moveSpeed = 2.5f, turnSpeed = 90.0f;
+            if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) yaw -= turnSpeed * dt;
+            if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) yaw += turnSpeed * dt;
+            if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) pitch += turnSpeed * dt;
+            if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) pitch -= turnSpeed * dt;
+            pitch = glm::clamp(pitch, -80.0f, 80.0f);
+
+            glm::vec3 forward = glm::normalize(glm::vec3(cos(glm::radians(yaw)), 0.0f, sin(glm::radians(yaw))));
+            glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
+            glm::vec3 move(0.0f);
+            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) move += forward;
+            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) move -= forward;
+            if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) move += right;
+            if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) move -= right;
+            if (glm::length(move) > 0.0f)
+            {
+                glm::vec3 step = glm::normalize(move) * moveSpeed * dt;
+                // Try X and Z separately, so you slide along a wall instead of sticking to it.
+                // If a door closed on you while you stood in its doorway, you may still step out.
+                bool stuck = !scene.canStand(eye.x, eye.z);
+                if (stuck || scene.canStand(eye.x + step.x, eye.z)) eye.x += step.x;
+                if (stuck || scene.canStand(eye.x, eye.z + step.z)) eye.z += step.z;
+            }
         }
 
-        // ---- Doors swing, sounds follow the player ----
-        scene.update(dt);
-        sounds.update(scene, eye, dt);
-
-        // ---- Camera ----
+        // ---- Camera: normal pose, or flying to / from an interaction ----
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
         glViewport(0, 0, width, height);
         float aspect = (height > 0) ? (float)width / (float)height : 1.0f;
-        glm::vec3 front = frontFromAngles();
-        glm::vec3 camPos = eye;
-        glm::mat4 view;
+        glm::vec3 navPos = eye, navTarget = eye + frontFromAngles();
         if (topView)
         {
-            camPos = glm::vec3(-3.25f, 18.0f, -1.0f);   // above the middle of the building
-            view = glm::lookAt(camPos, glm::vec3(-3.25f, 0.0f, -1.0f), glm::vec3(0, 0, -1));
+            navPos = glm::vec3(-3.25f, 18.0f, -1.0f);   // above the middle of the building
+            navTarget = glm::vec3(-3.25f, 0.0f, -1.01f);
         }
-        else
-            view = glm::lookAt(camPos, camPos + front, glm::vec3(0, 1, 0));
+
+        if (startObj >= 0 && startObj < (int)scene.interactables().size())
+        {
+            activeObj = scene.interactables()[startObj];
+            activeObj->start();
+            activeTime = 0.0f;
+            startObj = -1;
+        }
+        if (interactPressed && !activeObj && !topView && (activeObj = pickObject()))
+        {
+            activeObj->start();
+            activeTime = 0.0f;
+        }
+        interactPressed = false;
+
+        glm::vec3 camPos = navPos, camTarget = navTarget;
+        if (activeObj)
+        {
+            activeTime += dt;
+            activeObj->update(dt);
+            float in = ease(activeTime / FLY);
+            float back = ease((activeTime - activeObj->duration) / FLY);
+            camPos = glm::mix(glm::mix(navPos, activeObj->focusCamPos, in), navPos, back);
+            camTarget = glm::mix(glm::mix(navTarget, activeObj->focusCamTarget, in), navTarget, back);
+            if (activeTime >= activeObj->duration && activeTime - dt < activeObj->duration)
+                activeObj->reset();   // back to its starting state as the camera returns
+            if (activeTime >= activeObj->duration + FLY) activeObj = nullptr;
+        }
+        glm::vec3 front = glm::normalize(camTarget - camPos);
+        glm::mat4 view = glm::lookAt(camPos, camTarget, (topView && !activeObj) ? glm::vec3(0, 0, -1) : glm::vec3(0, 1, 0));
         glm::mat4 projection = glm::perspective(glm::radians(topView ? 45.0f : 60.0f), aspect, 0.05f, 100.0f);
+
+        FrameContext frame;
+        frame.view = view; frame.projection = projection;
+        frame.camPos = camPos; frame.camFront = front;
+        frame.playerPos = glm::vec3(eye.x, 0.0f, eye.z);
+        frame.time = now; frame.dt = dt; frame.horror = horror;
+
+        // ---- Doors, horror motion, sounds ----
+        scene.update(frame);
+        sounds.update(scene, eye, dt);
 
         glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -194,11 +265,6 @@ int main(int argc, char** argv)
         litShader.setVec3("tint", 1.0f, 1.0f, 1.0f);
         litShader.setFloat("tintAmount", 0.0f);
 
-        FrameContext frame;
-        frame.view = view; frame.projection = projection;
-        frame.camPos = camPos; frame.camFront = front;
-        frame.playerPos = glm::vec3(eye.x, 0.0f, eye.z);
-        frame.time = now; frame.dt = dt; frame.horror = horror;
         lights.apply(litShader, scene.lights(), frame, !topView);
 
         scene.draw(litShader, !topView);

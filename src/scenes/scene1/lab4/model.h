@@ -16,12 +16,8 @@
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 
-// stb_image.h is a single-header image loader. It must have its
-// implementation compiled exactly ONCE in the whole project — this file is
-// where that happens via STB_IMAGE_IMPLEMENTATION. If you #include
-// <stb_image.h> anywhere else, do NOT define STB_IMAGE_IMPLEMENTATION again,
-// or you'll get "LNK2005: already defined" linker errors.
-#define STB_IMAGE_IMPLEMENTATION
+// stb_image.h is a single-header image loader. Its implementation is compiled once, in
+// Member C's src/model/Texture.cpp, so any program using this file links model_loader.
 #include "stb_image.h"
 
 #include "mesh.h"
@@ -31,6 +27,8 @@
 #include <vector>
 #include <iostream>
 #include <cstring>
+
+namespace lab4 {
 
 unsigned int TextureFromFile(const char* path, const std::string& directory);
 
@@ -357,4 +355,5 @@ inline unsigned int TextureFromFile(const char* path, const std::string& directo
 
     return textureID;
 }
+} // namespace lab4
 #endif

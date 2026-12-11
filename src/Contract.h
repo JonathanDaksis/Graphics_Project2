@@ -59,6 +59,9 @@ public:
     virtual glm::vec3 spawnPoint() const = 0;
     virtual SceneLights lights() const = 0;
     virtual std::vector<Interactable*>& interactables() = 0;
+    // Optional: true if the player may stand at (x, z). For scenes with inner walls
+    // (Scene 1's rooms and doorways); A should check it as well as bounds().
+    virtual bool canStand(float x, float z) const { (void)x; (void)z; return true; }
     virtual ~Scene() = default;
 };
 

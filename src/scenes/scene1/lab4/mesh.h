@@ -1,5 +1,6 @@
 // Lab 4 template file, used as a stand-in until Member C pushes the real Model/Mesh.
-// Only change: it includes our render/Shader.h instead of Lab 4 shader.h.
+// Changes: it includes our render/Shader.h instead of Lab 4 shader.h, and everything is in
+// namespace lab4 so it can sit in one program next to Member C's Model / Mesh classes.
 #ifndef MESH_H
 #define MESH_H
 
@@ -10,6 +11,8 @@
 #include <vector>
 
 #include "render/Shader.h"   // our Shader class (was Lab 4 shader.h)
+
+namespace lab4 {
 
 // One vertex: position + normal (for lighting later) + texture coordinates.
 // This struct's layout IS the vertex layout the GPU reads, so its field
@@ -105,4 +108,5 @@ private:
         glBindVertexArray(0);
     }
 };
+} // namespace lab4
 #endif

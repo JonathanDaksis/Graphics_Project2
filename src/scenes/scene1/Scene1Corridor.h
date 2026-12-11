@@ -12,8 +12,9 @@
 //   z =  3  +------------------------------+
 //         x = -10       -3.5          x = 3.5
 //
-// Still to add: the patient-room door (interactive), the desk, the 4 interactions,
-// horror motion. Until Contract.h exists this is a plain class, not a Scene subclass.
+// Interactions (Scene1Objects.h): wheelchair (translation), ceiling fan (rotation),
+// heart monitor (colour), entrance door (hinge rotation). The two room doors open by
+// themselves when the player comes close.
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,13 +27,24 @@
 #include "Contract.h"
 #include "render/Shader.h"
 #include "render/Box.h"
-#include "lab4/model.h"   // stand-in for Member C's Model class
+#include "scenes/scene1/Scene1Objects.h"
+// Scene 1 keeps the Lab 4 loader (in namespace lab4) for its per-model texture overrides
+// and normal fixes; Member C's Model class is used by the Morgue.
+#include "scenes/scene1/lab4/model.h"
+
+#ifndef PROJECT_ROOT
+#define PROJECT_ROOT "."
+#endif
 
 // A rectangle on the floor the player may stand in (x/z only).
 struct WalkArea { float minX, maxX, minZ, maxZ; };
 
-class Scene1Corridor
+class Scene1Corridor : public Scene
 {
+    using Model = lab4::Model;
+    using Mesh = lab4::Mesh;
+    using Vertex = lab4::Vertex;
+
 public:
     // ---- Room dimensions ----
     static constexpr float X_MIN = -10.0f, X_MAX = 3.5f;
@@ -43,6 +55,8 @@ public:
     static constexpr float DOOR_W = 1.2f, DOOR_H = 2.2f;
     static constexpr float ROOM_DIVIDERS[1] = { -3.5f };
     static constexpr float DOOR_X[2] = { -6.75f, 0.0f }; // centre of each doorway
+
+    void load() override { load(std::string(PROJECT_ROOT) + "/assets/scene1"); }
 
     void load(const std::string& assetDir)
     {
@@ -55,12 +69,23 @@ public:
         placeDoors();
         placeLamps();
         buildWalkAreas();
+        setUpObjects();
     }
+
+    std::vector<Interactable*>& interactables() override { return objects; }
+
+    // The whole building's inside. The walls between the rooms are not in it: use canStand().
+    Bounds bounds() const override
+    {
+        return { X_MIN + 0.4f, X_MAX - 0.4f, Z_BACK + 0.4f, Z_FRONT - 0.4f };
+    }
+
+    void draw(Shader& lit) override { draw(lit, camPos.y < HEIGHT); }   // camera above the roof: no ceiling
 
     // Draws everything that uses the lit shader. The caller has already set the
     // camera, light and material uniforms.
     // showCeiling = false for the Top view (and Front/Side), so the camera can see in.
-    void draw(Shader& lit, bool showCeiling = true)
+    void draw(Shader& lit, bool showCeiling)
     {
         lit.setFloat("tintAmount", 0.0f);
         glActiveTexture(GL_TEXTURE0);
@@ -78,10 +103,20 @@ public:
             for (const Box& b : ceilingBoxes) b.draw();
         }
 
-        for (Placed& p : placed)
+        for (int i = 0; i < (int)placed.size(); i++)
         {
-            lit.setMat4("model", p.matrix);
+            Placed& p = placed[i];
+            glm::mat4 m = p.matrix;
+            if (i == wheelchairIdx) m = wheelchair.apply(m);
+            if (i == fanIdx) m = fan.apply(m);
+            if (i == monitorIdx)
+            {
+                lit.setVec3("tint", monitor.tintColor);
+                lit.setFloat("tintAmount", monitor.tintAmount);
+            }
+            lit.setMat4("model", m);
             p.model->Draw(lit);
+            if (i == monitorIdx) lit.setFloat("tintAmount", 0.0f);
         }
 
         // Doors: each turns around its hinge (see doorMatrix()).
@@ -108,10 +143,10 @@ public:
 
     const std::vector<glm::vec3>& lampPositions() const { return lamps; }
     const std::vector<WalkArea>& walkAreas() const { return walk; }
-    glm::vec3 spawnPoint() const { return glm::vec3(-9.0f, 0.0f, 1.5f); }
+    glm::vec3 spawnPoint() const override { return glm::vec3(-9.0f, 0.0f, 1.5f); }
 
     // Moonlight through the windows (dim, cold blue) and the row of ceiling lamps.
-    SceneLights lights() const
+    SceneLights lights() const override
     {
         SceneLights l;
         l.dirDirection = glm::vec3(0.3f, -1.0f, 0.5f);
@@ -126,7 +161,7 @@ public:
 
     // True if a point on the floor is inside a room or the corridor, or inside a doorway
     // whose door is open (a closed door blocks its doorway).
-    bool canStand(float x, float z) const
+    bool canStand(float x, float z) const override
     {
         auto inside = [&](const WalkArea& a) { return x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ; };
         for (const WalkArea& a : walk)
@@ -151,36 +186,33 @@ public:
         return d.openAngleDeg != 0.0f ? glm::clamp(d.angleDeg / d.openAngleDeg, 0.0f, 1.0f) : 0.0f;
     }
 
-    // E key: opens or closes the room door nearest to `p`, if it is within reach.
-    // Returns the door's index, or -1 if none is close enough.
-    int toggleNearestDoor(glm::vec3 p, float reach = 2.0f)
+    void update(const FrameContext& f) override
     {
-        int best = -1;
-        float bestDist = reach;
-        for (int i = 0; i < 2; i++)   // the two room doors; the entrance stays shut
-        {
-            glm::vec3 centre(DOOR_X[i], p.y, Z_CORRIDOR);
-            float d = glm::length(p - centre);
-            if (d < bestDist) { bestDist = d; best = i; }
-        }
-        if (best >= 0)
-        {
-            Door& d = doors[best];
-            d.targetDeg = (d.targetDeg == 0.0f) ? d.openAngleDeg : 0.0f;
-        }
-        return best;
-    }
+        camPos = f.camPos;
 
-    // Swings each door towards its target angle at a steady speed (time-based).
-    void update(float dt)
-    {
-        const float speed = 120.0f;   // degrees per second
-        for (Door& d : doors)
+        // Room doors open by themselves while the player is near the doorway.
+        for (int i = 0; i < 2; i++)
         {
+            glm::vec3 to = f.playerPos - glm::vec3(DOOR_X[i], 0.0f, Z_CORRIDOR);
+            to.y = 0.0f;
+            doors[i].targetDeg = glm::length(to) < 2.0f ? doors[i].openAngleDeg : 0.0f;
+        }
+        // Swing towards the target angle at a steady speed (time-based).
+        const float speed = 150.0f;   // degrees per second
+        for (int i = 0; i < 2; i++)
+        {
+            Door& d = doors[i];
             float diff = d.targetDeg - d.angleDeg;
-            float step = speed * dt;
+            float step = speed * f.dt;
             d.angleDeg = (std::abs(diff) <= step) ? d.targetDeg : d.angleDeg + (diff > 0 ? step : -step);
         }
+
+        // Horror motion (each object skips it while its interaction runs).
+        wheelchair.horror(f.horror, f.time, f.dt);
+        fan.horror(f.horror, f.time, f.dt);
+        monitor.horror(f.horror, f.time, f.dt);
+        entrance.horror(f.horror, f.time, f.dt);
+        doors[2].angleDeg = entrance.angleDeg;
     }
 
     // Where each looping sound comes from, and which room it is in.
@@ -188,6 +220,42 @@ public:
     glm::vec3 mriSound() const { return glm::vec3(MRI_X, 1.0f, MRI_Z); }
 
 private:
+    Wheelchair wheelchair;
+    CeilingFan fan;
+    HeartMonitor monitor;
+    EntranceDoor entrance;
+    std::vector<Interactable*> objects{ &wheelchair, &fan, &monitor, &entrance };
+    int wheelchairIdx = -1, fanIdx = -1, monitorIdx = -1;   // their entries in `placed`
+    glm::vec3 camPos{ 0.0f };
+
+    // Range, viewing angle, camera pose and duration of each interaction.
+    void setUpObjects()
+    {
+        const Placed& f = placed[fanIdx];
+        float fanY = HEIGHT - f.size.y * 0.5f;
+
+        wheelchair.position = { 2.2f, 0.5f, 1.5f };
+        wheelchair.range = 2.0f; wheelchair.maxAngleDeg = 35.0f;
+        wheelchair.focusCamPos = { -2.0f, 1.7f, 2.5f }; wheelchair.focusCamTarget = { 1.0f, 0.4f, 1.5f };
+        wheelchair.duration = 4.0f;
+
+        fan.axisPoint = { -6.75f, fanY, -2.5f };
+        fan.position = fan.axisPoint;
+        fan.range = 3.0f; fan.maxAngleDeg = 60.0f;
+        fan.focusCamPos = { -4.9f, 1.5f, -1.3f }; fan.focusCamTarget = fan.axisPoint;   // under the room lamp, so it is out of view
+        fan.duration = 5.0f;
+
+        monitor.position = heartMonitorPos;
+        monitor.range = 1.8f; monitor.maxAngleDeg = 30.0f;
+        monitor.focusCamPos = { -4.6f, 1.4f, -3.2f }; monitor.focusCamTarget = heartMonitorPos;
+        monitor.duration = 4.0f;
+
+        entrance.position = { X_MIN + 0.15f, 1.1f, 1.5f };
+        entrance.range = 2.0f; entrance.maxAngleDeg = 35.0f;
+        entrance.focusCamPos = { -7.2f, 1.6f, 2.4f }; entrance.focusCamTarget = { -9.7f, 1.1f, 1.4f };
+        entrance.duration = 4.0f;
+    }
+
     struct Placed { std::string name; Model* model; glm::mat4 matrix; glm::vec3 size; };
 
     std::string dir;
@@ -239,10 +307,10 @@ private:
 
     void buildRoom()
     {
-        floorTex   = TextureFromFile("textures/wall_tiles.jpg", dir);   // TODO: real floor texture
-        wallTex    = TextureFromFile("textures/wall_tiles.jpg", dir);
-        upperWallTex = TextureFromFile("textures/wall_plaster.jpg", dir);
-        ceilingTex = TextureFromFile("textures/ceiling_tiles.png", dir);
+        floorTex   = lab4::TextureFromFile("textures/wall_tiles.jpg", dir);   // TODO: real floor texture
+        wallTex    = lab4::TextureFromFile("textures/wall_tiles.jpg", dir);
+        upperWallTex = lab4::TextureFromFile("textures/wall_plaster.jpg", dir);
+        ceilingTex = lab4::TextureFromFile("textures/ceiling_tiles.png", dir);
 
         const float h = WALL / 2.0f;
 
@@ -322,12 +390,14 @@ private:
         place("hospital bed",  "hospital_bed/hospital_bed.obj",      "",            2.1f,  { -6.75f, 0.0f, -3.6f }, { 0, 90, 0 });
         Placed& table = place("bedside table", "bedside_table/bedside_table.gltf", "", 0.75f, { -5.0f, 0.0f, -4.4f }, { 0, 0, 0 }, true);
         place("heart monitor", "heart_monitor/heart_monitor.fbx",    "",            0.7f,  { -5.0f, table.size.y, -4.4f });
+        monitorIdx = (int)placed.size() - 1;
         heartMonitorPos = glm::vec3(-5.0f, table.size.y + 0.3f, -4.4f);   // its beeping comes from here
         place("IV stand",      "iv_stand/iv_stand.fbx",              "diffuse.jpg", 1.9f,  { -8.4f, 0.0f, -4.2f });
         place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.45f, { -6.75f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });   // above the bed
         place("visitor stool", "visitor_stool/visitor_stool.fbx",    "diffuse.png", 0.65f,  { -4.8f, 0.0f, -2.4f });
-        Placed& fan = place("ceiling fan", "ceiling_fan/ceiling_fan.fbx", "diffuse.png", 1.3f, { -6.75f, 0.0f, -2.5f });
-        fan.matrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, HEIGHT - fan.size.y, 0.0f)) * fan.matrix;
+        Placed& fanModel = place("ceiling fan", "ceiling_fan/ceiling_fan.fbx", "diffuse.png", 1.3f, { -6.75f, 0.0f, -2.5f });
+        fanModel.matrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, HEIGHT - fanModel.size.y, 0.0f)) * fanModel.matrix;
+        fanIdx = (int)placed.size() - 1;
 
         // Medical cart against the west wall (turned so its long side runs along the
         // wall), with the med box, notepad and syringe on its top shelf.
@@ -357,6 +427,7 @@ private:
 
         // ---- Corridor ----
         place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.1f, { 2.2f, 0.0f, 1.5f }, { 0, 90, 0 });
+        wheelchairIdx = (int)placed.size() - 1;
         // Rows of waiting chairs along the corridor's south wall, facing the doors.
         // NOTE: the same model twice; the project bans repeated models (see MEMBER_B_PLAN).
         for (float x : { -6.0f, -1.5f })
