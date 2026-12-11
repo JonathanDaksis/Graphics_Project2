@@ -302,6 +302,9 @@ Lights lights;                               // one for the whole game
 - Scene 1's room doors open and close with E: when E finds no interactable in range and angle, call
   `static_cast<Scene1Corridor*>(scene)->toggleNearestDoor(playerPos)` (or `dynamic_cast` it when on Scene 1).
 - Scene 1 sounds: `Scene1Sounds sounds; sounds.init(dir, scene1); sounds.update(scene1, playerPos, dt, horror);`
+- Morgue sounds: `Scene2Sounds sounds2; sounds2.init(dir, morgue.fridgeSoundPos(), morgue.lights().pointPos);`
+  then `sounds2.update(playerPos, morgue.lights().pointPos, dt, horror);`
+- Only update the shown scene's sounds; call `mute(dt)` every frame on the other one so it fades out.
 
 ## 6. Rules for working independently
 

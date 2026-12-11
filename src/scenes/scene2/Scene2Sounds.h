@@ -1,86 +1,50 @@
 #pragma once
-// The Morgue's sounds (added by Member B, same approach as Scene1Sounds). Uses miniaudio.
+// The Morgue's looping sounds (added by Member B, same rules as Scene1Sounds). Played by
+// LoopingSounds (miniaudio).
 //
-//   fridge_hum.mp3       loops all the time from the fridge: quiet normally, full in horror
-//   fridge_banging.mp3   horror only: banging from inside the fridge, on top of the hum
+//   sound                  comes from              normal      horror
+//   fridge_hum.mp3         the fridge              quiet       full
+//   fridge_banging.mp3     the fridge              -           on (on top of the hum)
+//   light_normal.mp3       the hanging lamp        on          fades out
+//   light_horror.mp3       the hanging lamp        -           on
+//   ambience_horror.mp3    everywhere (background) -           on
 //
-// Volume = distance fade (full next to the fridge, silent at MAX_DIST) x the mode's level.
-// Horror changes fade over about a second, and every volume change is smoothed, so nothing clicks.
+// Volume: full next to the source, fading smoothly to silence at 12 m (the Morgue is one
+// room, so there are no doors in between). Changes are smoothed; horror crossfades over ~1 s.
+// The lamp swings, so its sound follows the bulb.
 
-#include "miniaudio.h"
 #include <glm/glm.hpp>
-#include <algorithm>
-#include <iostream>
 #include <string>
+
+#include "audio/LoopingSounds.h"
 
 class Scene2Sounds
 {
 public:
-    static constexpr float MAX_DIST = 12.0f;     // metres: silent from here on
-    static constexpr float HUM_NORMAL = 0.25f;   // the hum's level outside horror mode
-    static constexpr float HUM_HORROR = 1.0f;
-    static constexpr float BANGING = 1.0f;
+    static constexpr float HUM_NORMAL = 0.25f;   // the fridge hum's level outside horror mode
 
-    bool init(const std::string& soundDir, glm::vec3 fridgePos)
+    bool init(const std::string& dir, glm::vec3 fridgePos, glm::vec3 lampPos)
     {
-        if (ma_engine_init(nullptr, &engine) != MA_SUCCESS)
-        {
-            std::cerr << "[Sound] could not start the audio device; continuing without sound" << std::endl;
-            return false;
-        }
-        engineOk = true;
-        pos = fridgePos;
-        load(hum, soundDir + "/fridge_hum.mp3");
-        load(bang, soundDir + "/fridge_banging.mp3");
+        if (!sounds.init()) return false;
+        sounds.add(dir + "/fridge_hum.mp3",        HUM_NORMAL, 1.0f, { fridgePos });
+        sounds.add(dir + "/fridge_banging.mp3",    0.0f, 1.0f, { fridgePos });
+        lightIdx[0] = sounds.add(dir + "/light_normal.mp3", 0.6f, 0.0f, { lampPos });
+        lightIdx[1] = sounds.add(dir + "/light_horror.mp3", 0.0f, 0.8f, { lampPos });
+        sounds.add(dir + "/ambience_horror.mp3",   0.0f, 0.6f);
         return true;
     }
 
-    void update(glm::vec3 listener, float dt, bool horror)
+    // lampPos: Scene2Morgue::lights().pointPos (it moves as the lamp swings).
+    void update(glm::vec3 listener, glm::vec3 lampPos, float dt, bool horror)
     {
-        if (!engineOk) return;
-        horrorMix += glm::clamp((horror ? 1.0f : 0.0f) - horrorMix, -dt, dt);
-        float fade = std::max(0.0f, 1.0f - glm::length(listener - pos) / MAX_DIST);
-        fade *= fade;   // squared: drops off faster towards the edge
-        set(hum, fade * glm::mix(HUM_NORMAL, HUM_HORROR, horrorMix), dt);
-        set(bang, fade * BANGING * horrorMix, dt);
+        for (int i : lightIdx) sounds.setPlaces(i, { lampPos });
+        sounds.update(dt, horror, [&](glm::vec3 place) { return LoopingSounds::distanceFade(listener, place); });
     }
 
-    void shutdown()
-    {
-        for (Source* s : { &hum, &bang })
-            if (s->ok) ma_sound_uninit(&s->sound);
-        if (engineOk) ma_engine_uninit(&engine);
-        engineOk = false;
-    }
+    void mute(float dt) { sounds.mute(dt); }   // while the other scene is shown
+    void shutdown() { sounds.shutdown(); }
 
 private:
-    struct Source { ma_sound sound; float volume = 0.0f; bool ok = false; };
-
-    ma_engine engine;
-    bool engineOk = false;
-    Source hum, bang;
-    glm::vec3 pos{ 0.0f };
-    float horrorMix = 0.0f;
-
-    void set(Source& s, float target, float dt)
-    {
-        if (!s.ok) return;
-        s.volume += (target - s.volume) * std::min(1.0f, dt * 8.0f);
-        ma_sound_set_volume(&s.sound, s.volume);
-    }
-
-    void load(Source& s, const std::string& file)
-    {
-        // Stream from disk, loop forever, our own volume maths instead of miniaudio's 3D sound.
-        if (ma_sound_init_from_file(&engine, file.c_str(), MA_SOUND_FLAG_STREAM, nullptr, nullptr, &s.sound) != MA_SUCCESS)
-        {
-            std::cerr << "[Sound] could not load " << file << std::endl;
-            return;
-        }
-        ma_sound_set_looping(&s.sound, MA_TRUE);
-        ma_sound_set_spatialization_enabled(&s.sound, MA_FALSE);
-        ma_sound_set_volume(&s.sound, 0.0f);
-        ma_sound_start(&s.sound);
-        s.ok = true;
-    }
+    LoopingSounds sounds;
+    int lightIdx[2] = { -1, -1 };
 };

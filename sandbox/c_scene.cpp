@@ -129,7 +129,7 @@ int main(int argc, char** argv)
     if (!customPose) feet = morgue.spawnPoint();
 
     Scene2Sounds sounds;
-    sounds.init(path("assets/scene2/sounds"), morgue.fridgeSoundPos());
+    sounds.init(path("assets/scene2/sounds"), morgue.fridgeSoundPos(), morgue.lights().pointPos);
 
     Bounds b = morgue.bounds();
     glm::vec3 camPos(0.0f), camTarget(0.0f), fromPos(0.0f), fromTarget(0.0f);
@@ -203,7 +203,7 @@ int main(int argc, char** argv)
         f.dt = dt;
         f.horror = horror;
         morgue.update(f);
-        sounds.update(feet + glm::vec3(0.0f, EYE, 0.0f), dt, horror);
+        sounds.update(feet + glm::vec3(0.0f, EYE, 0.0f), morgue.lights().pointPos, dt, horror);
 
         // ---- Draw ----
         int width, height;
