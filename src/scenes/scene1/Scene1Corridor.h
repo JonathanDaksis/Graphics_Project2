@@ -86,7 +86,9 @@ public:
 
     // Draws everything that uses the lit shader. The caller has already set the
     // camera, light and material uniforms.
-    // showCeiling = false for the Top view (and Front/Side), so the camera can see in.
+    // showCeiling = false for the Top view (and Front/Side), so the camera can see in. It
+    // also leaves out the walls above the tiles and the ceiling lamps (a cut-away view), so
+    // the wall between the corridor and the rooms does not hide the rooms (Member A).
     void draw(Shader& lit, bool showCeiling)
     {
         lit.setFloat("tintAmount", 0.0f);
@@ -97,10 +99,10 @@ public:
         for (const Box& b : floorBoxes) b.draw();
         glBindTexture(GL_TEXTURE_2D, wallTex);        // lower half: tiles
         for (const Box& b : wallBoxes) b.draw();
-        glBindTexture(GL_TEXTURE_2D, upperWallTex);   // upper half: peeling off-white paint
-        for (const Box& b : upperWallBoxes) b.draw();
         if (showCeiling)
         {
+            glBindTexture(GL_TEXTURE_2D, upperWallTex);   // upper half: peeling off-white paint
+            for (const Box& b : upperWallBoxes) b.draw();
             glBindTexture(GL_TEXTURE_2D, ceilingTex);
             for (const Box& b : ceilingBoxes) b.draw();
         }
@@ -108,6 +110,9 @@ public:
         for (int i = 0; i < (int)placed.size(); i++)
         {
             Placed& p = placed[i];
+            // Cut-away: leave out what hangs above the tiles (wall clocks, ceiling fan).
+            glm::vec3 bottom(p.matrix * glm::vec4((p.lo.x + p.hi.x) * 0.5f, p.lo.y, (p.lo.z + p.hi.z) * 0.5f, 1.0f));
+            if (!showCeiling && bottom.y > WALL_SPLIT) continue;
             glm::mat4 m = p.matrix;
             if (i == wheelchairIdx) m = wheelchair.apply(m);
             if (i == fanIdx) m = fan.apply(m);
@@ -133,6 +138,7 @@ public:
         lit.setVec3("tint", LAMP_COLOR);
         for (const LampPart& part : lampParts)
         {
+            if (!showCeiling) break;   // cut-away: no ceiling to hang from
             lit.setMat4("model", lampSwing[part.lamp] * part.matrix);
             lit.setFloat("tintAmount", part.glows ? 1.0f : 0.0f);
             part.mesh->Draw(lit);
@@ -513,7 +519,7 @@ private:
         // Rooms: hinge on the right-hand side of each doorway, seen from the corridor.
         // Turning by -90 swings the leaf into the room.
         doors.push_back({ { DOOR_X[0] + half, 0.0f, Z_CORRIDOR }, 0.0f,   0.0f,   0.0f, -95.0f });   // patient room: closed
-        doors.push_back({ { DOOR_X[1] + half, 0.0f, Z_CORRIDOR }, 0.0f, -95.0f, -95.0f, -95.0f });  // MRI room: open
+        doors.push_back({ { DOOR_X[1] + half, 0.0f, Z_CORRIDOR }, 0.0f,   0.0f,   0.0f, -95.0f });   // MRI room: closed
         // Entrance behind the spawn point: flat against the west wall, closed.
         // Turned +90 so the same side faces the corridor as on the room doors; the leaf
         // then extends towards +Z from the hinge.

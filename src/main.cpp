@@ -1,12 +1,15 @@
 // St. Agatha's Hospital: the game. Member A's part (engine, player, cameras, interactions).
 //
 // Both scenes are loaded once at start; 1 / 2 switch between them at any time.
-// Keys:  W/S forward/back, A/D sideways, arrows turn and look, F4 first / third person,
-//        E interact (Scene 1: else open / close the nearest door),
+// Keys:  W/S forward/back, A/D sideways, arrows turn and look,
+//        F1 / F2 / F3 Top / Front / Side view, F4 perspective (again: first / third person),
+//        or click the buttons at the top of the window,
+//        E interact (Scene 1: else open / close the nearest door; perspective view only),
 //        1 / 2 scene, H horror, I / O / P light levels, L automatic light effect, Esc quit.
 //
 // Screenshots without a window (for checking):
 //   hospital --shot out.bmp [--scene 2] [--third] [--horror] [--pose x z yawDeg pitchDeg] [--time seconds]
+//            [--view top|front|side] [--click x y] (a mouse click at window point x, y)
 //            [--e seconds] (press E then)  [--walk] (as if W is held)  [--cam x y z] (camera there, looking at the player's chest)
 
 #include <glad/glad.h>
@@ -26,6 +29,7 @@
 #include "core/Player.h"
 #include "core/CameraRig.h"
 #include "core/Interaction.h"
+#include "render/Hud.h"
 #include "scenes/scene1/Scene1Corridor.h"
 #include "scenes/scene1/Scene1Sounds.h"
 #include "scenes/scene2/Scene2Morgue.h"
@@ -45,6 +49,7 @@ struct Game
     Player player;
     CameraRig camera;
     Interaction interaction;
+    Hud hud;
     bool interactPressed = false;   // E: handled in the loop
 };
 static Game game;
@@ -59,9 +64,47 @@ static void keyCallback(GLFWwindow* window, int key, int, int action, int)
     case GLFW_KEY_2: case GLFW_KEY_KP_2: game.requestedScene = 1; break;
     case GLFW_KEY_H: game.horror = !game.horror; break;
     case GLFW_KEY_E: game.interactPressed = true; break;
+    case GLFW_KEY_F1: game.camera.setView(CameraRig::Top); break;
+    case GLFW_KEY_F2: game.camera.setView(CameraRig::Front); break;
+    case GLFW_KEY_F3: game.camera.setView(CameraRig::Side); break;
     case GLFW_KEY_F4: game.camera.togglePerspective(); break;
     default: game.lights.onKey(key); break;   // I / O / P / L
     }
+}
+
+// A view button, by key or by mouse: 0 Top, 1 Front, 2 Side, 3 Perspective.
+static void pressButton(int i)
+{
+    static const CameraRig::Mode views[3] = { CameraRig::Top, CameraRig::Front, CameraRig::Side };
+    if (i >= 0 && i < 3) game.camera.setView(views[i]);
+    else if (i == 3) game.camera.togglePerspective();
+}
+
+// The button lit up for the current view.
+static int activeButton()
+{
+    switch (game.camera.mode)
+    {
+    case CameraRig::Top: return 0;
+    case CameraRig::Front: return 1;
+    case CameraRig::Side: return 2;
+    default: return 3;
+    }
+}
+
+static void clickAt(GLFWwindow* window, double x, double y)
+{
+    int winW, winH;
+    glfwGetWindowSize(window, &winW, &winH);
+    pressButton(game.hud.hit(x, y, winW));
+}
+
+static void mouseButtonCallback(GLFWwindow* window, int button, int action, int)
+{
+    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
+    double x, y;
+    glfwGetCursorPos(window, &x, &y);   // window coordinates, the same as the buttons'
+    clickAt(window, x, y);
 }
 
 static void framebufferSizeCallback(GLFWwindow*, int width, int height) { glViewport(0, 0, width, height); }
@@ -101,6 +144,8 @@ int main(int argc, char** argv)
     bool startThird = false, posed = false, camOverride = false;
     glm::vec3 camAt(0.0f);
     float pressE = -1.0f;
+    int startView = -1;                  // --view: 0 Top, 1 Front, 2 Side
+    double clickX = -1.0, clickY = -1.0; // --click
     float shotTime = 2.0f, px = 0, pz = 0, pyaw = 0, ppitch = 0;
     for (int i = 1; i < argc; i++)
     {
@@ -115,6 +160,12 @@ int main(int argc, char** argv)
             camOverride = true; i += 3;
         }
         else if (a == "--horror") game.horror = true;
+        else if (a == "--view" && i + 1 < argc)
+        {
+            std::string v = argv[++i];
+            startView = v == "top" ? 0 : v == "front" ? 1 : v == "side" ? 2 : -1;
+        }
+        else if (a == "--click" && i + 2 < argc) { clickX = std::atof(argv[i + 1]); clickY = std::atof(argv[i + 2]); i += 2; }
         else if (a == "--e" && i + 1 < argc) pressE = (float)std::atof(argv[++i]);
         else if (a == "--time" && i + 1 < argc) shotTime = (float)std::atof(argv[++i]);
         else if (a == "--pose" && i + 4 < argc)
@@ -135,7 +186,9 @@ int main(int argc, char** argv)
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
     glfwSetKeyCallback(window, keyCallback);
+    glfwSetMouseButtonCallback(window, mouseButtonCallback);
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) { std::cerr << "Failed to init GLAD\n"; return -1; }
+    game.hud.init();
     glEnable(GL_DEPTH_TEST);
     glfwSwapInterval(1);
 
@@ -160,7 +213,9 @@ int main(int argc, char** argv)
 
     enterScene(startScene);
     if (posed) { game.player.place(glm::vec3(px, 0.0f, pz), pyaw); game.player.pitch = ppitch; }
-    if (startThird) game.camera.mode = CameraRig::ThirdPerson;
+    if (startThird) game.camera.setView(CameraRig::ThirdPerson);
+    if (startView >= 0) pressButton(startView);
+    if (clickX >= 0.0) clickAt(window, clickX, clickY);
 
     float lastFrame = (float)glfwGetTime();
     int frameCount = 0;
@@ -177,22 +232,23 @@ int main(int argc, char** argv)
 
         // ---- Player, camera, interaction (she stands still while an object runs) ----
         if (pressE >= 0.0f && now >= pressE) { game.interactPressed = true; pressE = -1.0f; }
-        if (game.interactPressed) { game.interaction.press(game.player, *scene); game.interactPressed = false; }
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+        float aspect = height > 0 ? (float)width / (float)height : 1.0f;
+        // E works in the perspective view only (Top / Front / Side are for looking).
+        if (game.interactPressed && game.camera.isPerspective()) game.interaction.press(game.player, *scene);
+        game.interactPressed = false;
         game.player.update(window, *scene, dt, !game.interaction.running());
         game.player.animate(dt);
-        game.camera.update(game.player, *scene, dt);
+        game.camera.update(game.player, *scene, dt, aspect);
         glm::vec3 camPos = game.camera.pos, camTarget = game.camera.target;
         game.interaction.update(dt, camPos, camTarget);
         if (camOverride) { camPos = camAt; camTarget = game.player.feet + glm::vec3(0.0f, 1.1f, 0.0f); }
         glm::vec3 front = glm::normalize(camTarget - camPos);
 
-        int width, height;
-        glfwGetFramebufferSize(window, &width, &height);
-        float aspect = height > 0 ? (float)width / (float)height : 1.0f;
-
         FrameContext frame;
         frame.view = glm::lookAt(camPos, camTarget, glm::vec3(0, 1, 0));
-        frame.projection = glm::perspective(glm::radians(60.0f), aspect, 0.05f, 100.0f);
+        frame.projection = glm::perspective(glm::radians(CameraRig::FOV), aspect, 0.05f, 100.0f);
         frame.camPos = camPos;
         frame.camFront = front;
         frame.playerPos = game.player.feet;
@@ -222,9 +278,15 @@ int main(int argc, char** argv)
         lit.setFloat("material.shininess", 32.0f);
         lit.setVec3("tint", 1.0f, 1.0f, 1.0f);
         lit.setFloat("tintAmount", 0.0f);
-        game.lights.apply(lit, scene->lights(), frame);
+        // The flashlight is hers: off in Top / Front / Side, where the camera is far above.
+        game.lights.apply(lit, scene->lights(), frame, game.camera.isPerspective());
         scene->draw(lit);
         if (game.camera.showsPlayer()) game.player.draw(lit);
+
+        // ---- HUD: the view buttons, over everything ----
+        int winW, winH;
+        glfwGetWindowSize(window, &winW, &winH);
+        game.hud.draw(winW, winH, activeButton());
 
         if (shotFile && now >= shotTime) { saveBmp(shotFile, width, height); break; }
 
