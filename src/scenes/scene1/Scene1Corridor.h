@@ -269,6 +269,8 @@ private:
         float fanY = HEIGHT - f.size.y * 0.5f;
 
         wheelchair.position = { 2.2f, 0.5f, 1.5f };
+        wheelchair.home = { 2.2f, 0.0f, 1.5f };
+        wheelchair.runLength = 10.2f;   // to x = -8.0, short of the entrance door
         wheelchair.range = 2.0f; wheelchair.maxAngleDeg = 35.0f;
         wheelchair.focusCamPos = { -2.0f, 1.7f, 2.5f }; wheelchair.focusCamTarget = { 1.0f, 0.4f, 1.5f };
         wheelchair.duration = 4.0f;

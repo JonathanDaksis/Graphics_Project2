@@ -36,6 +36,7 @@ public:
     {
         float step = dt * 0.7f;   // ~1.5 s to fade in or out
         horrorWeight += glm::clamp((on ? 1.0f : 0.0f) - horrorWeight, -step, step);
+        horrorOn = on;
         if (!active) haunt(time, dt);
     }
 
@@ -43,6 +44,7 @@ protected:
     bool active = false;
     float t = 0.0f;
     float horrorWeight = 0.0f;
+    bool horrorOn = false;
 
     virtual void animate(float progress, float dt) = 0;   // progress 0..1 over `duration`
     virtual void restore() = 0;
@@ -71,20 +73,75 @@ inline float slamDoor(float angle, float openDeg, float weight, float time, floa
     return std::abs(goal - angle) <= step ? goal : angle + (goal > angle ? step : -step);
 }
 
-// Translation: rolls 1.5 m down the corridor and back.
+// Translation: rolls 1.5 m forward and back.
+// Horror: races down the corridor, spins 180 degrees at the end so it faces the way it will
+// go, races back, spins again, and so on. When horror ends it drives home and turns back to
+// its starting direction.
 class Wheelchair : public Scene1Object
 {
 public:
-    glm::vec3 rollDir{ -1.0f, 0.0f, 0.0f };   // down the corridor (world space)
-    float offset = 0.0f;                      // metres along rollDir
+    glm::vec3 home{ 0.0f };                   // where it stands (its pivot for spinning)
+    glm::vec3 rollDir{ -1.0f, 0.0f, 0.0f };   // the way the model faces at rest: down the corridor (-X)
+    float runLength = 10.0f;                  // metres from home to the far end of the run
 
-    glm::mat4 apply(const glm::mat4& base) const { return glm::translate(glm::mat4(1.0f), rollDir * offset) * base; }
+    glm::mat4 apply(const glm::mat4& base) const
+    {
+        // Spin around its own centre, then move: along the corridor (run) and forward (E).
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), home + rollDir * run + facing() * offset);
+        m = glm::rotate(m, glm::radians(yawDeg), glm::vec3(0, 1, 0));
+        return glm::translate(m, -home) * base;
+    }
 
 protected:
+    float offset = 0.0f;    // E interaction: metres forward along the way it faces
+    float run = 0.0f;       // horror: metres from home along rollDir
+    float yawDeg = 0.0f;    // extra turn: 0 = facing rollDir, 180 = facing back home
+    float speed = 0.0f;     // m/s, builds up during a run
+    bool outward = true;    // running away from home (true) or back (false)
+    bool spinning = false;
+    float spinTarget = 0.0f;
+
+    glm::vec3 facing() const
+    {
+        float a = glm::radians(yawDeg);   // rotate rollDir by yawDeg around Y
+        return glm::vec3(rollDir.x * std::cos(a) + rollDir.z * std::sin(a), 0.0f, -rollDir.x * std::sin(a) + rollDir.z * std::cos(a));
+    }
+
     void animate(float p, float) override { offset = 1.5f * outAndBack(p); }
     void restore() override { offset = 0.0f; }
-    // Creeps slowly back and forth, up to 0.7 m.
-    void haunt(float time, float) override { offset = horrorWeight * 0.35f * (1.0f - std::cos(time * 0.5f)); }
+
+    void haunt(float, float dt) override
+    {
+        const float topSpeed = 5.5f, accel = 7.0f, spinSpeed = 400.0f;   // m/s, m/s^2, deg/s
+        if (spinning)
+        {
+            float step = spinSpeed * dt;
+            yawDeg = std::abs(spinTarget - yawDeg) <= step ? spinTarget : yawDeg + step;
+            if (yawDeg == spinTarget) { spinning = false; yawDeg = std::fmod(yawDeg, 360.0f); }
+            return;
+        }
+        bool home0 = !outward && run == 0.0f;
+        if (!horrorOn)
+        {
+            if (run == 0.0f && yawDeg == 0.0f) { speed = 0.0f; return; }   // resting at home
+            if (outward) { turnAround(); return; }                         // head home now
+            if (home0) { turnAround(); return; }                           // face the start again
+        }
+        float goal = outward ? runLength : 0.0f;
+        speed = std::min(topSpeed, speed + accel * dt);
+        float step = speed * dt;
+        run = std::abs(goal - run) <= step ? goal : run + (goal > run ? step : -step);
+        if (run == goal && horrorOn) turnAround();
+    }
+
+    // Stops, then spins half a turn (always the same way) and runs the other way.
+    void turnAround()
+    {
+        spinning = true;
+        speed = 0.0f;
+        spinTarget = yawDeg + 180.0f;
+        outward = !outward;
+    }
 };
 
 // Rotation: the fan speeds up, then slows to a stop.
