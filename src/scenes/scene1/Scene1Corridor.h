@@ -119,12 +119,18 @@ public:
             if (i == monitorIdx) lit.setFloat("tintAmount", 0.0f);
         }
 
-        // Doors: each turns around its hinge (see doorMatrix()).
-        for (const Door& d : doors)
+        // Room doors: a textured box leaf turning around its hinge edge.
+        glBindTexture(GL_TEXTURE_2D, doorTex);
+        for (int i = 0; i < 2; i++)
         {
-            lit.setMat4("model", doorMatrix(d));
-            doorModel->Draw(lit);
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), doors[i].hinge);
+            m = glm::rotate(m, glm::radians(doors[i].baseYawDeg + doors[i].angleDeg), glm::vec3(0, 1, 0));
+            lit.setMat4("model", m);
+            doorLeaf->draw();
         }
+        // Entrance door: the door model, turning around its hinge (see doorMatrix()).
+        lit.setMat4("model", doorMatrix(doors[2]));
+        doorModel->Draw(lit);
 
         // Ceiling lamps: each part has its own matrix (the stem is stretched).
         // The glass glows (full tint towards the light colour); the rest is lit normally.
@@ -135,6 +141,10 @@ public:
             lit.setFloat("tintAmount", part.glows ? 1.0f : 0.0f);
             part.mesh->Draw(lit);
         }
+        lit.setMat4("model", glm::mat4(1.0f));
+        lit.setFloat("tintAmount", 1.0f);
+        if (showCeiling)   // they are part of the ceiling
+            for (const Box& b : panelBoxes) b.draw();
         lit.setFloat("tintAmount", 0.0f);
     }
 
@@ -265,12 +275,15 @@ private:
     Model* lampModel = nullptr;
     struct LampPart { Mesh* mesh; glm::mat4 matrix; bool glows; };
     std::vector<LampPart> lampParts;         // every part of every lamp, with its own matrix
+    std::vector<Box> panelBoxes;             // flat ceiling light panels (glow like the lamp glass)
     std::map<std::string, Model*> loaded;    // each file is loaded once, then reused
 
     // A door leaf that turns around a vertical hinge on one edge.
     // angleDeg 0 = closed in its doorway; it swings towards targetDeg (0 or openAngleDeg).
     struct Door { glm::vec3 hinge; float baseYawDeg; float angleDeg; float targetDeg; float openAngleDeg; };
     Model* doorModel = nullptr;
+    Box* doorLeaf = nullptr;
+    unsigned int doorTex = 0;
     std::vector<Door> doors;
     glm::vec3 doorScale{ 1.0f };       // fits the leaf to the doorway (DOOR_W x DOOR_H)
     glm::vec3 doorHingeLocal{ 0.0f };  // the hinge edge, in the model file's coordinates
@@ -409,29 +422,20 @@ private:
         // ---- MRI room (x -3.5 .. 3.5) ----
         place("MRI machine",   "mri/mri.fbx",                        "",            3.3f,  { MRI_X, 0.0f, MRI_Z });
 
-        // Operator's desk facing the machine, with two chairs behind it (between the desk
+        // Operator's desk facing the machine, with a chair behind it (between the desk
         // and the left wall), also facing the machine.
         // The desk download had no textures, so it uses the cart's metal texture recoloured brown.
-        // 0.8 m tall like a real desk, then stretched 25% along its length so two chairs fit.
-        Placed& desk = place("desk", "desk/desk.fbx",                "diffuse.jpg", 0.8f,  { -2.0f, 0.0f, -2.6f }, { 0, 180, 0 }, true, { 1.0f, 1.0f, 1.25f });
-        // Two monitors on the desk's far edge, one in front of each chair, screens facing the
-        // chairs (-X). A copy of the heart monitor whose screen texture shows scan images
-        // instead of a heart rate. NOTE: still the same mesh as the patient room's monitor.
-        for (float z : { -3.15f, -2.05f })
-            place("desk monitor", "desk_monitor/desk_monitor.fbx",   "",            0.5f,  { -1.82f, desk.size.y, z }, { 0, -90, 0 });
-        // NOTE: the same chair model twice; the project bans repeated models.
-        place("office chair",  "office_chair/office_chair.obj",      "",            0.85f, { -2.85f, 0.0f, -3.15f }, { 0, 90, 0 }, true);
-        place("office chair",  "office_chair/office_chair.obj",      "",            0.85f, { -2.85f, 0.0f, -2.05f }, { 0, 90, 0 }, true);
-        // NOTE: the same clock model as the patient room's; the project bans repeated models.
-        place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.45f, { 2.4f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });     // beside the machine
+        // 0.8 m tall like a real desk, then stretched 25% along its length.
+        place("desk", "desk/desk.fbx",                "diffuse.jpg", 0.8f,  { -2.0f, 0.0f, -2.6f }, { 0, 180, 0 }, true, { 1.0f, 1.0f, 1.25f });
+        // One chair behind the desk. (No model is used twice in the project: the assignment
+        // bans repeated models, so there is one chair, one clock, one row of waiting chairs.)
+        place("office chair",  "office_chair/office_chair.obj",      "",            0.85f, { -2.85f, 0.0f, -2.6f }, { 0, 90, 0 }, true);
 
         // ---- Corridor ----
         place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.1f, { 2.2f, 0.0f, 1.5f }, { 0, 90, 0 });
         wheelchairIdx = (int)placed.size() - 1;
-        // Rows of waiting chairs along the corridor's south wall, facing the doors.
-        // NOTE: the same model twice; the project bans repeated models (see MEMBER_B_PLAN).
-        for (float x : { -6.0f, -1.5f })
-            place("waiting chairs", "waiting_chairs/waiting_chairs.fbx", "diffuse.png", 2.4f, { x, 0.0f, 2.45f }, { 0, 180, 0 });
+        // A row of waiting chairs along the corridor's south wall, facing the doors.
+        place("waiting chairs", "waiting_chairs/waiting_chairs.fbx", "diffuse.png", 2.4f, { -4.0f, 0.0f, 2.45f }, { 0, 180, 0 });
         place("fire extinguisher", "fire_extinguisher/fire_extinguisher.gltf", "", 0.6f, { -9.6f, 0.0f, 2.6f });
     }
 
@@ -439,7 +443,7 @@ private:
     {
         // The model is a door leaf (with a small window) whose textures were made from the
         // scene's own textures, tinted to the model's colours (it came untextured).
-        // NOTE: the same model 3 times; the project bans repeated models.
+        // Used once, for the entrance; the room doors are box leaves with the same door texture.
         doorModel = new Model(dir + "/door/door.gltf", "door_{material}.jpg", true);   // true: its normals are broken, rebuild them
 
         glm::vec3 lo(1e9f), hi(-1e9f);
@@ -453,6 +457,10 @@ private:
         doorScale = glm::vec3(sx, sy, sy);
         // The hinge is the edge away from the handle (the +X edge in the file), at floor level.
         doorHingeLocal = glm::vec3(hi.x, lo.y, (lo.z + hi.z) * 0.5f);
+
+        // Room door leaf in hinge space: the hinge edge at x = 0, the leaf towards -X.
+        doorTex = lab4::TextureFromFile("door/door_Door.jpg", dir);
+        doorLeaf = new Box(glm::vec3(-(DOOR_W - 0.02f), 0.0f, -0.025f), glm::vec3(0.0f, DOOR_H - 0.01f, 0.025f), 2.2f);
         std::cout << "  door: " << size.x * sx << " x " << size.y * sy << " m, "
                   << size.z * sy << " m thick (with handles)" << std::endl;
 
@@ -469,15 +477,20 @@ private:
 
     void placeLamps()
     {
-        // Industrial pendant lamps hanging from the ceiling: 4 down the corridor, one per
-        // room (the patient room's is off to the side, the fan hangs in the middle).
-        // At most 8: lit.frag's MAX_POINT_LIGHTS.
-        // NOTE: the same model 6 times; the project bans repeated models (see MEMBER_B_PLAN).
-        const glm::vec2 spots[] = {
+        // One industrial pendant lamp over the patient room. The corridor and the MRI room
+        // have flat light panels in the ceiling (boxes, not models: no model may be used twice).
+        // At most 8 lights in total: lit.frag's MAX_POINT_LIGHTS.
+        const glm::vec2 spots[] = { { -5.0f, -1.2f } };   // pendant: patient room
+        const glm::vec2 panels[] = {
             { -8.0f, 1.5f }, { -4.5f, 1.5f }, { -1.0f, 1.5f }, { 2.0f, 1.5f },   // corridor
-            { -5.0f, -1.2f },   // patient room
             {  0.0f, -0.6f },   // MRI room (in front of the machine)
         };
+        for (const glm::vec2& p : panels)
+        {
+            panelBoxes.emplace_back(glm::vec3(p.x - 0.6f, HEIGHT - 0.03f, p.y - 0.3f), glm::vec3(p.x + 0.6f, HEIGHT - 0.001f, p.y + 0.3f), 1.0f);
+            lamps.push_back(glm::vec3(p.x, HEIGHT - 0.15f, p.y));
+        }
+
         const float modelHeight = 0.7f;   // the lamp as modelled: ceiling mount to bottom of the glass
         const float hangHeight  = 1.0f;   // how far it hangs from the ceiling once the stem is longer
         const float stemThicken = 20.0f;  // the modelled cable is 1 mm wide; this makes it ~2.3 cm
