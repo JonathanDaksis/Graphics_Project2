@@ -1,20 +1,31 @@
 // St. Agatha's Hospital: the game. Member A's part (engine, player, cameras, interactions).
 //
 // Both scenes are loaded once at start; 1 / 2 switch between them at any time.
-// Keys:  W/S forward/back, A/D sideways, arrows turn and look, 1 / 2 scene, H horror,
-//        I / O / P light levels, L automatic light effect, Esc quit.
+// Keys:  W/S forward/back, A/D sideways, arrows turn and look, F4 first / third person,
+//        E interact (Scene 1: else open / close the nearest door),
+//        1 / 2 scene, H horror, I / O / P light levels, L automatic light effect, Esc quit.
+//
+// Screenshots without a window (for checking):
+//   hospital --shot out.bmp [--scene 2] [--third] [--horror] [--pose x z yawDeg pitchDeg] [--time seconds]
+//            [--e seconds] (press E then)  [--walk] (as if W is held)  [--cam x y z] (camera there, looking at the player's chest)
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "Contract.h"
 #include "render/Shader.h"
 #include "render/Lights.h"
+#include "core/Player.h"
+#include "core/CameraRig.h"
+#include "core/Interaction.h"
 #include "scenes/scene1/Scene1Corridor.h"
 #include "scenes/scene1/Scene1Sounds.h"
 #include "scenes/scene2/Scene2Morgue.h"
@@ -31,10 +42,10 @@ struct Game
     int requestedScene = -1;                // 1 / 2 pressed: switch at the start of the next frame
     bool horror = false;
     Lights lights;
-
-    // Temporary walking camera (Step 2 replaces it with the player and its cameras).
-    glm::vec3 feet{ 0.0f };
-    float yaw = 0.0f, pitch = 0.0f;
+    Player player;
+    CameraRig camera;
+    Interaction interaction;
+    bool interactPressed = false;   // E: handled in the loop
 };
 static Game game;
 
@@ -47,6 +58,8 @@ static void keyCallback(GLFWwindow* window, int key, int, int action, int)
     case GLFW_KEY_1: case GLFW_KEY_KP_1: game.requestedScene = 0; break;   // top row or number pad
     case GLFW_KEY_2: case GLFW_KEY_KP_2: game.requestedScene = 1; break;
     case GLFW_KEY_H: game.horror = !game.horror; break;
+    case GLFW_KEY_E: game.interactPressed = true; break;
+    case GLFW_KEY_F4: game.camera.togglePerspective(); break;
     default: game.lights.onKey(key); break;   // I / O / P / L
     }
 }
@@ -55,19 +68,68 @@ static void framebufferSizeCallback(GLFWwindow*, int width, int height) { glView
 
 static void enterScene(int i)
 {
+    game.interaction.cancel();   // a running object is put back first
     game.current = i;
-    game.feet = game.scenes[i]->spawnPoint();
-    game.yaw = game.spawnYaw[i];
-    game.pitch = 0.0f;
+    game.player.place(game.scenes[i]->spawnPoint(), game.spawnYaw[i]);
+    game.camera.snap();
     std::cout << "Scene " << (i + 1) << (i == 0 ? ": corridor, patient room, MRI room" : ": morgue") << std::endl;
 }
 
-int main()
+// Saves the current frame as a 24-bit BMP (bottom-up rows, like OpenGL gives them).
+static void saveBmp(const char* file, int w, int h)
 {
+    int rowSize = (w * 3 + 3) & ~3;
+    std::vector<unsigned char> px(rowSize * h);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, GL_BGR, GL_UNSIGNED_BYTE, px.data());
+    unsigned int fileSize = 54 + (unsigned)px.size();
+    unsigned char hdr[54] = { 'B', 'M' };
+    auto put = [&](int at, unsigned int v) { for (int k = 0; k < 4; k++) hdr[at + k] = (v >> (8 * k)) & 0xFF; };
+    put(2, fileSize); put(10, 54); put(14, 40); put(18, w); put(22, h);
+    hdr[26] = 1; hdr[28] = 24; put(34, (unsigned)px.size());
+    FILE* f = std::fopen(file, "wb");
+    if (!f) { std::cerr << "could not write " << file << std::endl; return; }
+    std::fwrite(hdr, 1, 54, f); std::fwrite(px.data(), 1, px.size(), f); std::fclose(f);
+    std::cout << "saved " << file << std::endl;
+}
+
+int main(int argc, char** argv)
+{
+    // ---- Command line (screenshots) ----
+    const char* shotFile = nullptr;
+    int startScene = 0;
+    bool startThird = false, posed = false, camOverride = false;
+    glm::vec3 camAt(0.0f);
+    float pressE = -1.0f;
+    float shotTime = 2.0f, px = 0, pz = 0, pyaw = 0, ppitch = 0;
+    for (int i = 1; i < argc; i++)
+    {
+        std::string a = argv[i];
+        if (a == "--shot" && i + 1 < argc) shotFile = argv[++i];
+        else if (a == "--scene" && i + 1 < argc) startScene = std::atoi(argv[++i]) == 2 ? 1 : 0;
+        else if (a == "--third") startThird = true;
+        else if (a == "--walk") game.player.forceWalk = true;
+        else if (a == "--cam" && i + 3 < argc)
+        {
+            camAt = glm::vec3((float)std::atof(argv[i + 1]), (float)std::atof(argv[i + 2]), (float)std::atof(argv[i + 3]));
+            camOverride = true; i += 3;
+        }
+        else if (a == "--horror") game.horror = true;
+        else if (a == "--e" && i + 1 < argc) pressE = (float)std::atof(argv[++i]);
+        else if (a == "--time" && i + 1 < argc) shotTime = (float)std::atof(argv[++i]);
+        else if (a == "--pose" && i + 4 < argc)
+        {
+            px = (float)std::atof(argv[i + 1]); pz = (float)std::atof(argv[i + 2]);
+            pyaw = (float)std::atof(argv[i + 3]); ppitch = (float)std::atof(argv[i + 4]);
+            posed = true; i += 4;
+        }
+    }
+
     if (!glfwInit()) return -1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    if (shotFile) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // screenshot runs stay off screen
     GLFWwindow* window = glfwCreateWindow(1280, 720, "St. Agatha's Hospital", nullptr, nullptr);
     if (!window) { std::cerr << "Failed to create window\n"; glfwTerminate(); return -1; }
     glfwMakeContextCurrent(window);
@@ -79,85 +141,71 @@ int main()
 
     Shader lit(path("shaders/lit.vert").c_str(), path("shaders/lit.frag").c_str());
 
-    // ---- Both scenes and their sounds ----
+    // ---- Both scenes, their sounds, the player ----
     Scene1Corridor corridor;
     Scene2Morgue morgue;
     corridor.load();
     morgue.load();
     game.scenes[0] = &corridor;
     game.scenes[1] = &morgue;
+    game.player.load(path("assets/player"));
 
     Scene1Sounds sounds1;
     Scene2Sounds sounds2;
-    sounds1.init(path("assets/scene1/sounds"), corridor);
-    sounds2.init(path("assets/scene2/sounds"), morgue.fridgeSoundPos(), morgue.lights().pointPos);
+    if (!shotFile)
+    {
+        sounds1.init(path("assets/scene1/sounds"), corridor);
+        sounds2.init(path("assets/scene2/sounds"), morgue.fridgeSoundPos(), morgue.lights().pointPos);
+    }
 
-    enterScene(0);
+    enterScene(startScene);
+    if (posed) { game.player.place(glm::vec3(px, 0.0f, pz), pyaw); game.player.pitch = ppitch; }
+    if (startThird) game.camera.mode = CameraRig::ThirdPerson;
 
     float lastFrame = (float)glfwGetTime();
+    int frameCount = 0;
     while (!glfwWindowShouldClose(window))
     {
-        float now = (float)glfwGetTime();
-        float dt = now - lastFrame;
+        // Screenshot runs use a fixed 60 fps clock, so `--time` means the same on any machine.
+        float now = shotFile ? frameCount / 60.0f : (float)glfwGetTime();
+        float dt = shotFile ? 1.0f / 60.0f : now - lastFrame;
         lastFrame = now;
+        frameCount++;
 
         if (game.requestedScene >= 0) { enterScene(game.requestedScene); game.requestedScene = -1; }
         Scene* scene = game.scenes[game.current];
 
-        // ---- Temporary walk: time-based, kept inside the scene (bounds + inner walls) ----
-        const float moveSpeed = 2.5f, turnSpeed = 90.0f;
-        if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) game.yaw -= turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) game.yaw += turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) game.pitch += turnSpeed * dt;
-        if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) game.pitch -= turnSpeed * dt;
-        game.pitch = glm::clamp(game.pitch, -80.0f, 80.0f);
-        glm::vec3 fwd(std::cos(glm::radians(game.yaw)), 0.0f, std::sin(glm::radians(game.yaw)));
-        glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
-        glm::vec3 move(0.0f);
-        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) move += fwd;
-        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) move -= fwd;
-        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) move += right;
-        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) move -= right;
-        if (glm::length(move) > 0.0f)
-        {
-            glm::vec3 step = glm::normalize(move) * moveSpeed * dt;
-            Bounds b = scene->bounds();
-            auto ok = [&](float x, float z) { return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && scene->canStand(x, z); };
-            bool stuck = !ok(game.feet.x, game.feet.z);   // e.g. a door closed on you: you may still step out
-            if (stuck || ok(game.feet.x + step.x, game.feet.z)) game.feet.x += step.x;   // X and Z apart: slide along walls
-            if (stuck || ok(game.feet.x, game.feet.z + step.z)) game.feet.z += step.z;
-        }
+        // ---- Player, camera, interaction (she stands still while an object runs) ----
+        if (pressE >= 0.0f && now >= pressE) { game.interactPressed = true; pressE = -1.0f; }
+        if (game.interactPressed) { game.interaction.press(game.player, *scene); game.interactPressed = false; }
+        game.player.update(window, *scene, dt, !game.interaction.running());
+        game.player.animate(dt);
+        game.camera.update(game.player, *scene, dt);
+        glm::vec3 camPos = game.camera.pos, camTarget = game.camera.target;
+        game.interaction.update(dt, camPos, camTarget);
+        if (camOverride) { camPos = camAt; camTarget = game.player.feet + glm::vec3(0.0f, 1.1f, 0.0f); }
+        glm::vec3 front = glm::normalize(camTarget - camPos);
 
-        // ---- Camera (first person for now) ----
-        glm::vec3 camPos = game.feet + glm::vec3(0.0f, 1.7f, 0.0f);
-        glm::vec3 front = glm::normalize(glm::vec3(std::cos(glm::radians(game.yaw)) * std::cos(glm::radians(game.pitch)),
-                                                   std::sin(glm::radians(game.pitch)),
-                                                   std::sin(glm::radians(game.yaw)) * std::cos(glm::radians(game.pitch))));
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
         float aspect = height > 0 ? (float)width / (float)height : 1.0f;
 
         FrameContext frame;
-        frame.view = glm::lookAt(camPos, camPos + front, glm::vec3(0, 1, 0));
+        frame.view = glm::lookAt(camPos, camTarget, glm::vec3(0, 1, 0));
         frame.projection = glm::perspective(glm::radians(60.0f), aspect, 0.05f, 100.0f);
         frame.camPos = camPos;
         frame.camFront = front;
-        frame.playerPos = game.feet;
+        frame.playerPos = game.player.feet;
         frame.time = now;
         frame.dt = dt;
         frame.horror = game.horror;
 
         // ---- Update: the shown scene moves; only its sounds play ----
         scene->update(frame);
-        if (game.current == 0)
+        if (!shotFile)
         {
-            sounds1.update(corridor, frame.playerPos, dt, game.horror);
-            sounds2.mute(dt);
-        }
-        else
-        {
-            sounds2.update(frame.playerPos, morgue.lights().pointPos, dt, game.horror);
-            sounds1.mute(dt);
+            if (game.current == 0) { sounds1.update(corridor, frame.playerPos, dt, game.horror); sounds2.mute(dt); }
+            else { sounds2.update(frame.playerPos, morgue.lights().pointPos, dt, game.horror); sounds1.mute(dt); }
         }
 
         // ---- Draw ----
@@ -176,13 +224,15 @@ int main()
         lit.setFloat("tintAmount", 0.0f);
         game.lights.apply(lit, scene->lights(), frame);
         scene->draw(lit);
+        if (game.camera.showsPlayer()) game.player.draw(lit);
+
+        if (shotFile && now >= shotTime) { saveBmp(shotFile, width, height); break; }
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
-    sounds1.shutdown();
-    sounds2.shutdown();
+    if (!shotFile) { sounds1.shutdown(); sounds2.shutdown(); }
     glfwTerminate();
     return 0;
 }

@@ -26,6 +26,7 @@
 #include <cmath>
 
 #include "Contract.h"
+#include "core/Footprint.h"
 #include "render/Shader.h"
 #include "render/Box.h"
 #include "scenes/scene1/Scene1Objects.h"
@@ -172,6 +173,18 @@ public:
         return false;
     }
 
+    // Furniture: the player may not walk into any placed model (the wheelchair where it is now).
+    bool blocked(float x, float z) const override
+    {
+        for (int i = 0; i < (int)placed.size(); i++)
+        {
+            const Placed& p = placed[i];
+            glm::mat4 m = (i == wheelchairIdx) ? wheelchair.apply(p.matrix) : p.matrix;
+            if (footprint::blocks(m, p.lo, p.hi, x, z)) return true;
+        }
+        return false;
+    }
+
     // ---- Doors ----
     // Rooms are numbered like their doors: 0 = patient room, 1 = MRI room. -1 = corridor.
     int roomAt(glm::vec3 p) const
@@ -292,7 +305,7 @@ private:
         entrance.duration = 4.0f;
     }
 
-    struct Placed { std::string name; Model* model; glm::mat4 matrix; glm::vec3 size; };
+    struct Placed { std::string name; Model* model; glm::mat4 matrix; glm::vec3 size; glm::vec3 lo, hi; };   // lo / hi: its box in the file
 
     std::string dir;
     std::vector<Box> floorBoxes, wallBoxes, upperWallBoxes, ceilingBoxes;
@@ -416,7 +429,7 @@ private:
         mat = glm::translate(mat, -bottomCentre);
 
         glm::vec3 finalSize = size * s * stretch;
-        placed.push_back({ name, m, mat, finalSize });
+        placed.push_back({ name, m, mat, finalSize, lo, hi });
         std::cout << "  " << name << ": " << finalSize.x << " x " << finalSize.y << " x "
                   << finalSize.z << " m" << std::endl;
         return placed.back();

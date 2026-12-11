@@ -1,6 +1,7 @@
 #include "scenes/scene2/Scene2Morgue.h"
 #include "model/Texture.h"
 #include "render/Shader.h"
+#include "core/Footprint.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -223,6 +224,8 @@ void Scene2Morgue::setUpFridge()
     const float southZ = pos.z + width / 2.0f;
     builtInBoxes.emplace_back(glm::vec3(X_MIN, 0.0f, southZ), glm::vec3(frontX + 0.05f, HEIGHT, southZ + WALL), 1.5f);
     builtInBoxes.emplace_back(glm::vec3(X_MIN, size.y, Z_MIN), glm::vec3(frontX, HEIGHT, southZ), 1.5f);
+    fridgeFront = frontX;   // for blocked(): the player stays out of the unit
+    fridgeSouth = southZ;
 
     // 5. The interactive cell: the door nearest chest height in the middle of the unit.
     const Mesh* door = nullptr;
@@ -356,6 +359,15 @@ void Scene2Morgue::update(const FrameContext& f)
     body.horror(f.horror, f.time, f.dt);
     lamp.horror(f.horror, f.time, f.dt);
     xray.horror(f.horror, f.time, f.dt);
+}
+
+// Furniture: the player may not walk into the placed models or the fridge unit (Member A).
+bool Scene2Morgue::blocked(float x, float z) const
+{
+    for (const Placed& p : placed)
+        if (footprint::blocks(p.matrix, p.model->boundsMin, p.model->boundsMax, x, z)) return true;
+    const float r = footprint::PLAYER_RADIUS;
+    return x < fridgeFront + r && z < fridgeSouth + r;   // the fridge, in the north-west corner
 }
 
 Bounds Scene2Morgue::bounds() const

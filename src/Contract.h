@@ -62,6 +62,9 @@ public:
     // Optional: true if the player may stand at (x, z). For scenes with inner walls
     // (Scene 1's rooms and doorways); A should check it as well as bounds().
     virtual bool canStand(float x, float z) const { (void)x; (void)z; return true; }
+    // Optional: true if furniture stands at (x, z), so the player may not walk there. Unlike
+    // canStand, the third-person camera may still float over it.
+    virtual bool blocked(float x, float z) const { (void)x; (void)z; return false; }
     virtual ~Scene() = default;
 };
 

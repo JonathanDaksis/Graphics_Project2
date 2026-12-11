@@ -51,6 +51,7 @@ public:
     void update(const FrameContext& f) override;
     void draw(Shader& s) override;
     Bounds bounds() const override;
+    bool blocked(float x, float z) const override;   // furniture (Member A)
     glm::vec3 spawnPoint() const override { return glm::vec3(DOOR_X, 0.0f, Z_MAX - 0.8f); }
     SceneLights lights() const override;
     std::vector<Interactable*>& interactables() override { return objects; }
@@ -87,6 +88,7 @@ private:
     Model* xrayModel = nullptr;
     std::string drawerDoor, drawerTray;   // mesh names of the interactive fridge cell
     glm::mat4 fridgeMatrix{ 1.0f };
+    float fridgeFront = X_MIN, fridgeSouth = Z_MIN;   // the unit's front (x) and south end (z), for blocked()
     glm::vec3 unitMin{ 0.0f }, unitMax{ 0.0f };   // the drawn fridge unit, in the file's coordinates
     glm::mat4 xrayMatrix{ 1.0f };
 
