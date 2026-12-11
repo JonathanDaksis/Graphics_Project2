@@ -4,8 +4,8 @@
 // Keys:  W/S forward/back, A/D sideways, arrows turn/look, T top view on/off, Esc quit.
 //        E: open / close the room door you are standing near.
 //        Mouse: hold the left button and drag to look around (like the arrows).
-//        I / O / P: cycle the moonlight / ceiling lamps / flashlight through 0 -> 0.3 -> 0.7 -> 1.
-//        The ceiling lamps are the main light; moonlight and flashlight start off.
+//        I / O / P: cycle the moonlight / ceiling lamps / flashlight: 1 -> 0 -> 0.3 -> 0.7 -> 1.
+//        L: lamp colour drifts on its own.  H: horror mode (lights dim, flicker, red flashlight).
 // Optional start pose for screenshots:  b_sandbox.exe x z yawDeg pitchDeg   or   b_sandbox.exe top
 
 #include <glad/glad.h>
@@ -17,6 +17,7 @@
 #include <cstdlib>
 
 #include "render/Shader.h"
+#include "render/Lights.h"
 #include "scenes/scene1/Scene1Corridor.h"
 #include "scenes/scene1/Scene1Sounds.h"
 
@@ -31,11 +32,8 @@ float yaw = 0.0f;      // degrees; 0 looks along +X (down the corridor)
 float pitch = 0.0f;
 bool topView = false;
 
-// Light intensities, one step per key press (I / O / P).
-const float LEVELS[] = { 0.0f, 0.3f, 0.7f, 1.0f };
-int moonLevel = 0;    // off
-int lampLevel = 3;    // full: the main light
-int torchLevel = 0;   // off
+Lights lights;          // I / O / P / L
+bool horror = false;    // H
 
 Scene1Corridor* scenePtr = nullptr;   // so the key callback can reach the doors
 
@@ -80,9 +78,8 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int)
     if (action != GLFW_PRESS) return;   // one press = one action
     if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
     if (key == GLFW_KEY_T) topView = !topView;
-    if (key == GLFW_KEY_I) moonLevel  = (moonLevel + 1) % 4;
-    if (key == GLFW_KEY_O) lampLevel  = (lampLevel + 1) % 4;
-    if (key == GLFW_KEY_P) torchLevel = (torchLevel + 1) % 4;
+    if (key == GLFW_KEY_H) horror = !horror;
+    lights.onKey(key);
     if (key == GLFW_KEY_E && scenePtr) scenePtr->toggleNearestDoor(eye);
 }
 
@@ -197,41 +194,12 @@ int main(int argc, char** argv)
         litShader.setVec3("tint", 1.0f, 1.0f, 1.0f);
         litShader.setFloat("tintAmount", 0.0f);
 
-        // Moonlight: very dim and blue indoors (it only comes in through windows).
-        litShader.setVec3("dirLight.direction", 0.3f, -1.0f, 0.5f);
-        litShader.setVec3("dirLight.ambient",   0.03f, 0.03f, 0.05f);
-        litShader.setVec3("dirLight.diffuse",   0.10f, 0.12f, 0.20f);
-        litShader.setVec3("dirLight.specular",  0.05f, 0.05f, 0.08f);
-        litShader.setFloat("dirLight.intensity", LEVELS[moonLevel]);
-
-        // Ceiling lamps: the main light. Warm white, reaching about 30 m (Lab 5 table).
-        const auto& lamps = scene.lampPositions();
-        litShader.setInt("numPointLights", (int)lamps.size());
-        for (int i = 0; i < (int)lamps.size(); i++)
-        {
-            std::string L = "pointLights[" + std::to_string(i) + "].";
-            litShader.setVec3(L + "position", lamps[i]);
-            litShader.setFloat(L + "constant", 1.0f);
-            litShader.setFloat(L + "linear", 0.14f);
-            litShader.setFloat(L + "quadratic", 0.07f);
-            litShader.setVec3(L + "ambient", Scene1Corridor::LAMP_COLOR * 0.04f);
-            litShader.setVec3(L + "diffuse", Scene1Corridor::LAMP_COLOR * 0.65f);
-            litShader.setVec3(L + "specular", Scene1Corridor::LAMP_COLOR * 0.5f);
-            litShader.setFloat(L + "intensity", LEVELS[lampLevel]);
-        }
-
-        // Flashlight: follows the camera.
-        litShader.setVec3("spotLight.position", camPos);
-        litShader.setVec3("spotLight.direction", topView ? glm::vec3(0, -1, 0) : front);
-        litShader.setFloat("spotLight.cutOff", glm::cos(glm::radians(12.5f)));
-        litShader.setFloat("spotLight.outerCutOff", glm::cos(glm::radians(17.5f)));
-        litShader.setFloat("spotLight.constant", 1.0f);
-        litShader.setFloat("spotLight.linear", 0.09f);
-        litShader.setFloat("spotLight.quadratic", 0.032f);
-        litShader.setVec3("spotLight.ambient", 0.0f, 0.0f, 0.0f);
-        litShader.setVec3("spotLight.diffuse", 1.0f, 1.0f, 0.95f);
-        litShader.setVec3("spotLight.specular", 1.0f, 1.0f, 1.0f);
-        litShader.setFloat("spotLight.intensity", topView ? 0.0f : LEVELS[torchLevel]);
+        FrameContext frame;
+        frame.view = view; frame.projection = projection;
+        frame.camPos = camPos; frame.camFront = front;
+        frame.playerPos = glm::vec3(eye.x, 0.0f, eye.z);
+        frame.time = now; frame.dt = dt; frame.horror = horror;
+        lights.apply(litShader, scene.lights(), frame, !topView);
 
         scene.draw(litShader, !topView);
 

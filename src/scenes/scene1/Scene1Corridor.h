@@ -23,6 +23,7 @@
 #include <map>
 #include <cmath>
 
+#include "Contract.h"
 #include "render/Shader.h"
 #include "render/Box.h"
 #include "lab4/model.h"   // stand-in for Member C's Model class
@@ -108,6 +109,20 @@ public:
     const std::vector<glm::vec3>& lampPositions() const { return lamps; }
     const std::vector<WalkArea>& walkAreas() const { return walk; }
     glm::vec3 spawnPoint() const { return glm::vec3(-9.0f, 0.0f, 1.5f); }
+
+    // Moonlight through the windows (dim, cold blue) and the row of ceiling lamps.
+    SceneLights lights() const
+    {
+        SceneLights l;
+        l.dirDirection = glm::vec3(0.3f, -1.0f, 0.5f);
+        l.dirColor = glm::vec3(0.20f, 0.24f, 0.40f);
+        l.pointPos = lamps.empty() ? glm::vec3(0.0f, 2.0f, 0.0f) : lamps[0];
+        if (lamps.size() > 1) l.morePointPos.assign(lamps.begin() + 1, lamps.end());
+        l.pointColor = LAMP_COLOR;
+        l.pointLinear = 0.14f; l.pointQuadratic = 0.07f;   // a longer building: reach about 30 m
+        l.pointStrength = 0.65f;                           // several lamps add up, so each is softer
+        return l;
+    }
 
     // True if a point on the floor is inside a room or the corridor, or inside a doorway
     // whose door is open (a closed door blocks its doorway).

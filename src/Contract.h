@@ -44,6 +44,10 @@ public:
 struct SceneLights {
     glm::vec3 dirDirection, dirColor;   // moonlight
     glm::vec3 pointPos,     pointColor; // the room's lamp
+    // Optional (defaults suit a small room like the Morgue):
+    std::vector<glm::vec3> morePointPos;            // extra lamps, same colour (Scene 1's row of ceiling lamps)
+    float pointLinear = 0.22f, pointQuadratic = 0.20f;   // attenuation: smaller = reaches further
+    float pointStrength = 1.2f;                     // diffuse = pointColor * pointStrength
 };
 
 class Scene {

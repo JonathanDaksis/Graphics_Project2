@@ -3,7 +3,7 @@
 // interaction system). This only mimics them closely enough to test the scene.
 //
 // Keys:  W/S/A/D move, arrows turn/look, E interact (inside range AND angle), H horror,
-//        T / F / G top / front / side view (press again to return), P flashlight, Esc quit.
+//        T / F / G top / front / side view (press again to return), I / O / P light levels, L lamp colour effect, Esc quit.
 //        1-4: start interaction 1-4 directly (ignores range and angle).
 // Command line (for screenshots):  c_scene [x z yawDeg pitchDeg] [--start N] [--horror] [--view top|front|side]
 
@@ -18,6 +18,7 @@
 #include <string>
 
 #include "render/Shader.h"
+#include "render/Lights.h"
 #include "scenes/scene2/Scene2Morgue.h"
 
 std::string path(const std::string& relative)
@@ -30,7 +31,8 @@ glm::vec3 feet(0.0f, 0.0f, 4.0f);
 float yaw = -90.0f, pitch = 0.0f;   // -90 looks along -Z
 const float EYE = 1.7f;
 char view = 0;                      // 0 = walking, 't' / 'f' / 'g' = top / front / side
-bool horror = false, torch = true;
+bool horror = false;
+Lights lights;
 bool customPose = false;           // start pose given on the command line
 
 // ---- Interaction (like Member A's system) ----
@@ -71,7 +73,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int)
     if (action != GLFW_PRESS) return;
     if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
     if (key == GLFW_KEY_H) { horror = !horror; std::cout << "horror " << (horror ? "on" : "off") << std::endl; }
-    if (key == GLFW_KEY_P) torch = !torch;
+    lights.onKey(key);   // I / O / P / L
     if (key == GLFW_KEY_T) view = (view == 't') ? 0 : 't';
     if (key == GLFW_KEY_F) view = (view == 'f') ? 0 : 'f';
     if (key == GLFW_KEY_G) view = (view == 'g') ? 0 : 'g';
@@ -217,36 +219,8 @@ int main(int argc, char** argv)
         lit.setFloat("material.specularStrength", 0.3f);
         lit.setFloat("material.shininess", 32.0f);
 
-        // Lights from the scene (Member B's Lights module will do this in the game).
-        SceneLights L = morgue.lights();
-        lit.setVec3("dirLight.direction", L.dirDirection);
-        lit.setVec3("dirLight.ambient", L.dirColor * 0.15f);
-        lit.setVec3("dirLight.diffuse", L.dirColor * 0.5f);
-        lit.setVec3("dirLight.specular", L.dirColor * 0.2f);
-        lit.setFloat("dirLight.intensity", horror ? 0.3f : 1.0f);
-
-        lit.setInt("numPointLights", 1);
-        float flicker = horror ? (0.55f + 0.45f * std::sin(now * 23.0f) * std::sin(now * 7.3f)) : 1.0f;
-        lit.setVec3("pointLights[0].position", L.pointPos);
-        lit.setFloat("pointLights[0].constant", 1.0f);
-        lit.setFloat("pointLights[0].linear", 0.22f);
-        lit.setFloat("pointLights[0].quadratic", 0.20f);
-        lit.setVec3("pointLights[0].ambient", L.pointColor * 0.06f);
-        lit.setVec3("pointLights[0].diffuse", L.pointColor * 1.2f);
-        lit.setVec3("pointLights[0].specular", L.pointColor * 0.6f);
-        lit.setFloat("pointLights[0].intensity", flicker);
-
-        lit.setVec3("spotLight.position", camPos);
-        lit.setVec3("spotLight.direction", f.camFront);
-        lit.setFloat("spotLight.cutOff", glm::cos(glm::radians(14.0f)));
-        lit.setFloat("spotLight.outerCutOff", glm::cos(glm::radians(20.0f)));
-        lit.setFloat("spotLight.constant", 1.0f);
-        lit.setFloat("spotLight.linear", 0.09f);
-        lit.setFloat("spotLight.quadratic", 0.032f);
-        lit.setVec3("spotLight.ambient", 0.0f, 0.0f, 0.0f);
-        lit.setVec3("spotLight.diffuse", 1.0f, 1.0f, 0.92f);
-        lit.setVec3("spotLight.specular", 0.8f, 0.8f, 0.8f);
-        lit.setFloat("spotLight.intensity", torch && !view ? 1.0f : 0.0f);
+        // Lights from the scene, through Member B's Lights module (as in the game).
+        lights.apply(lit, morgue.lights(), f, !(view && !activeObj));
 
         morgue.draw(lit);
 
