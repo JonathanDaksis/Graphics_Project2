@@ -172,3 +172,23 @@ elseif(APPLE)
 else()
   target_link_libraries(c_scene PRIVATE GL dl pthread)
 endif()
+
+# ---- The game (Member A): both scenes, player, cameras, interactions ----
+add_executable(hospital
+  src/main.cpp
+  external/glad/src/glad.c
+  external/miniaudio/miniaudio.c   # sound
+)
+target_include_directories(hospital PRIVATE src external/glad/include external/miniaudio external/stb)
+target_link_libraries(hospital PRIVATE glfw glm_headers scene2 model_loader assimp::assimp)
+target_compile_definitions(hospital PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+if(MINGW)
+  target_link_options(hospital PRIVATE -static)
+endif()
+if(WIN32)
+  target_link_libraries(hospital PRIVATE opengl32)
+elseif(APPLE)
+  target_link_libraries(hospital PRIVATE "-framework OpenGL")
+else()
+  target_link_libraries(hospital PRIVATE GL dl pthread)
+endif()
