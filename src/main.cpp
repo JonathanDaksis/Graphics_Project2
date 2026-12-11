@@ -44,8 +44,8 @@ static void keyCallback(GLFWwindow* window, int key, int, int action, int)
     switch (key)
     {
     case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, true); break;
-    case GLFW_KEY_1: game.requestedScene = 0; break;
-    case GLFW_KEY_2: game.requestedScene = 1; break;
+    case GLFW_KEY_1: case GLFW_KEY_KP_1: game.requestedScene = 0; break;   // top row or number pad
+    case GLFW_KEY_2: case GLFW_KEY_KP_2: game.requestedScene = 1; break;
     case GLFW_KEY_H: game.horror = !game.horror; break;
     default: game.lights.onKey(key); break;   // I / O / P / L
     }
@@ -59,6 +59,7 @@ static void enterScene(int i)
     game.feet = game.scenes[i]->spawnPoint();
     game.yaw = game.spawnYaw[i];
     game.pitch = 0.0f;
+    std::cout << "Scene " << (i + 1) << (i == 0 ? ": corridor, patient room, MRI room" : ": morgue") << std::endl;
 }
 
 int main()
