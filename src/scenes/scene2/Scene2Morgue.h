@@ -54,6 +54,8 @@ public:
     glm::vec3 spawnPoint() const override { return glm::vec3(DOOR_X, 0.0f, Z_MAX - 0.8f); }
     SceneLights lights() const override;
     std::vector<Interactable*>& interactables() override { return objects; }
+    // Where the fridge's sounds come from (the middle of the drawn unit). Member B, for Scene2Sounds.
+    glm::vec3 fridgeSoundPos() const { return glm::vec3(fridgeMatrix * glm::vec4((unitMin + unitMax) * 0.5f, 1.0f)); }
 
 private:
     struct Placed { Model* model; glm::mat4 matrix; };

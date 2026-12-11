@@ -157,7 +157,9 @@ target_compile_definitions(scene2 PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 add_executable(c_scene
   sandbox/c_scene.cpp
   external/glad/src/glad.c
+  external/miniaudio/miniaudio.c   # sound (Scene2Sounds)
 )
+target_include_directories(c_scene PRIVATE external/miniaudio)
 target_link_libraries(c_scene PRIVATE glfw glm_headers scene2)
 target_compile_definitions(c_scene PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 if(MINGW)

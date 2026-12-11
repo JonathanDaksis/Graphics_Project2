@@ -20,6 +20,7 @@
 #include "render/Shader.h"
 #include "render/Lights.h"
 #include "scenes/scene2/Scene2Morgue.h"
+#include "scenes/scene2/Scene2Sounds.h"
 
 std::string path(const std::string& relative)
 {
@@ -127,6 +128,9 @@ int main(int argc, char** argv)
     scene = &morgue;
     if (!customPose) feet = morgue.spawnPoint();
 
+    Scene2Sounds sounds;
+    sounds.init(path("assets/scene2/sounds"), morgue.fridgeSoundPos());
+
     Bounds b = morgue.bounds();
     glm::vec3 camPos(0.0f), camTarget(0.0f), fromPos(0.0f), fromTarget(0.0f);
     float lastFrame = (float)glfwGetTime();
@@ -199,6 +203,7 @@ int main(int argc, char** argv)
         f.dt = dt;
         f.horror = horror;
         morgue.update(f);
+        sounds.update(feet + glm::vec3(0.0f, EYE, 0.0f), dt, horror);
 
         // ---- Draw ----
         int width, height;
@@ -228,6 +233,7 @@ int main(int argc, char** argv)
         glfwPollEvents();
     }
 
+    sounds.shutdown();
     glfwTerminate();
     return 0;
 }
