@@ -9,6 +9,9 @@
 //      fades the sound out and a closed door makes it silent. From the other room the
 //      sound passes through both rooms' doors.
 //   3. Changes are smoothed over a fraction of a second, so nothing clicks.
+//   4. Horror mode crossfades: the normal heart beeps give way to a ventricular
+//      fibrillation alarm, and banging fades in over the MRI hum
+//      (both made by sounds/make_horror_sounds.py).
 
 #include "miniaudio.h"
 #include <glm/glm.hpp>
@@ -35,12 +38,15 @@ public:
         engineOk = true;
         load(sources[0], soundDir + "/heart_monitor.mp3", scene.heartMonitorSound(), 0, 1.0f);
         load(sources[1], soundDir + "/mri.mp3",           scene.mriSound(),          1, 0.8f);
+        load(sources[2], soundDir + "/heart_monitor_vfib.wav", scene.heartMonitorSound(), 0, 1.0f, true);
+        load(sources[3], soundDir + "/mri_banging.wav",   scene.mriSound(),          1, 1.0f, true);
         return true;
     }
 
-    void update(const Scene1Corridor& scene, glm::vec3 listener, float dt)
+    void update(const Scene1Corridor& scene, glm::vec3 listener, float dt, bool horror)
     {
         if (!engineOk) return;
+        horrorMix += glm::clamp((horror ? 1.0f : 0.0f) - horrorMix, -dt, dt);   // rule 4, ~1 s
         int listenerRoom = scene.roomAt(listener);
         for (Source& s : sources)
         {
@@ -58,6 +64,8 @@ public:
                     target *= scene.doorOpenness(listenerRoom) * THROUGH_DOOR;
             }
             target *= s.gain;
+            if (s.horrorOnly) target *= horrorMix;
+            else if (&s == &sources[0]) target *= 1.0f - horrorMix;   // the normal beeps stop
 
             s.volume += (target - s.volume) * std::min(1.0f, dt * 8.0f);   // rule 3
             ma_sound_set_volume(&s.sound, s.volume);
@@ -83,14 +91,15 @@ public:
     }
 
 private:
-    struct Source { ma_sound sound; glm::vec3 pos{ 0.0f }; int room = 0; float gain = 1.0f; float volume = 0.0f; bool ok = false; };
+    struct Source { ma_sound sound; glm::vec3 pos{ 0.0f }; int room = 0; float gain = 1.0f; float volume = 0.0f; bool ok = false; bool horrorOnly = false; };
 
     ma_engine engine;
     bool engineOk = false;
-    Source sources[2];
+    Source sources[4];   // heart monitor, MRI, then their horror versions
     float debugTimer = 0.0f;
+    float horrorMix = 0.0f;
 
-    void load(Source& s, const std::string& file, glm::vec3 pos, int room, float gain)
+    void load(Source& s, const std::string& file, glm::vec3 pos, int room, float gain, bool horrorOnly = false)
     {
         // Stream from disk (no need to decode the whole file first), loop forever, and do our
         // own volume maths instead of miniaudio's 3D sound.
@@ -103,6 +112,6 @@ private:
         ma_sound_set_spatialization_enabled(&s.sound, MA_FALSE);
         ma_sound_set_volume(&s.sound, 0.0f);
         ma_sound_start(&s.sound);
-        s.pos = pos; s.room = room; s.gain = gain; s.ok = true;
+        s.pos = pos; s.room = room; s.gain = gain; s.ok = true; s.horrorOnly = horrorOnly;
     }
 };

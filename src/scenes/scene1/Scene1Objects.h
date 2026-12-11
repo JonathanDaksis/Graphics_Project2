@@ -15,6 +15,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/constants.hpp>
+#include <algorithm>
 #include <cmath>
 
 #include "Contract.h"
@@ -50,6 +51,26 @@ protected:
     static float outAndBack(float progress) { return std::sin(glm::pi<float>() * progress); }   // 0 -> 1 -> 0
 };
 
+// "Random" numbers that are the same every run: hash() gives 0..1 for any number,
+// noise() is a smooth wander between -1 and 1 (value noise).
+inline float hash(float n) { float x = std::sin(n * 12.9898f) * 43758.5453f; return x - std::floor(x); }
+inline float noise(float x)
+{
+    float i = std::floor(x), f = x - i;
+    f = f * f * (3.0f - 2.0f * f);
+    return glm::mix(hash(i), hash(i + 1.0f), f) * 2.0f - 1.0f;
+}
+
+// Horror: something that keeps slamming open and shut. Returns the new angle; `open` and
+// `next` remember the state between frames. Each open or shut lasts 0.4 to 2 seconds.
+inline float slamDoor(float angle, float openDeg, float weight, float time, float dt, bool& open, float& next)
+{
+    if (time >= next) { open = !open; next = time + 0.4f + 1.6f * hash(time * 3.7f); }
+    float goal = open ? openDeg * weight : 0.0f;
+    float step = 260.0f * dt;   // degrees per second: fast, like a slam
+    return std::abs(goal - angle) <= step ? goal : angle + (goal > angle ? step : -step);
+}
+
 // Translation: rolls 1.5 m down the corridor and back.
 class Wheelchair : public Scene1Object
 {
@@ -72,22 +93,33 @@ class CeilingFan : public Scene1Object
 public:
     glm::vec3 axisPoint{ 0.0f };   // the fan's centre: it turns around the vertical line through here
     float angleDeg = 0.0f;
+    glm::vec3 shake{ 0.0f };       // horror: x/z tilt in degrees, y unused
+    glm::vec3 drift{ 0.0f };       // horror: offset in metres
 
     glm::mat4 apply(const glm::mat4& base) const
     {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), axisPoint);
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), axisPoint + drift);
+        m = glm::rotate(m, glm::radians(shake.x), glm::vec3(1, 0, 0));
+        m = glm::rotate(m, glm::radians(shake.z), glm::vec3(0, 0, 1));
         m = glm::rotate(m, glm::radians(angleDeg), glm::vec3(0, 1, 0));
         return glm::translate(m, -axisPoint) * base;
     }
 
+    void start() override { Scene1Object::start(); shake = drift = glm::vec3(0.0f); }
+
 protected:
     void animate(float p, float dt) override { angleDeg = std::fmod(angleDeg + 900.0f * outAndBack(p) * dt, 360.0f); }
-    void restore() override { angleDeg = 0.0f; }
-    // Slow and uneven, as if the motor is failing.
+    void restore() override { angleDeg = 0.0f; shake = drift = glm::vec3(0.0f); }
+    // Spins far too fast and lurches about on its mount: tilts and drifts that wander at
+    // random, with a hard jolt now and then.
     void haunt(float time, float dt) override
     {
-        float speed = 55.0f + 45.0f * std::sin(time * 1.1f) * std::sin(time * 0.37f);   // 10..100 deg/s
-        angleDeg = std::fmod(angleDeg + horrorWeight * speed * dt, 360.0f);
+        float w = horrorWeight;
+        float speed = 1100.0f + 350.0f * std::sin(time * 2.3f);   // degrees per second
+        angleDeg = std::fmod(angleDeg + w * speed * dt, 360.0f);
+        float jolt = hash(std::floor(time * 3.0f)) > 0.8f ? 2.5f : 1.0f;
+        shake = w * jolt * glm::vec3(9.0f * noise(time * 2.7f), 0.0f, 9.0f * noise(time * 2.3f + 17.0f));
+        drift = w * jolt * glm::vec3(0.06f * noise(time * 3.1f + 5.0f), 0.0f, 0.06f * noise(time * 2.9f + 41.0f));
     }
 };
 
@@ -101,8 +133,18 @@ public:
 protected:
     void animate(float, float) override { tintAmount = 0.75f * (0.5f - 0.5f * std::cos(t * 2.0f * glm::pi<float>() * 1.2f)); }
     void restore() override { tintAmount = 0.0f; }
-    // A short red flash every 3 seconds.
-    void haunt(float time, float) override { tintAmount = horrorWeight * (std::fmod(time, 3.0f) < 0.3f ? 0.85f : 0.0f); }
+    // Lightning: every 0.7 s a strike of one to three quick flashes that die away fast,
+    // over a dim red glow.
+    void haunt(float time, float) override
+    {
+        const float period = 0.7f;
+        float n = std::floor(time / period), local = time - n * period, r = hash(n);
+        auto flash = [&](float at) { return local < at ? 0.0f : std::exp(-(local - at) * 25.0f); };
+        float v = flash(0.0f);
+        if (r > 0.3f)  v = std::max(v, 0.8f * flash(0.09f));
+        if (r > 0.65f) v = std::max(v, flash(0.2f));
+        tintAmount = horrorWeight * glm::clamp(0.15f + 0.85f * v, 0.0f, 0.95f);
+    }
 };
 
 // Hinge rotation: the entrance door creaks open on its hinge edge and swings shut.
@@ -115,6 +157,8 @@ public:
 protected:
     void animate(float p, float) override { angleDeg = 70.0f * outAndBack(p); }
     void restore() override { angleDeg = 0.0f; }
-    // Drifts a little ajar by itself.
-    void haunt(float time, float) override { angleDeg = horrorWeight * (9.0f + 7.0f * std::sin(time * 0.8f)); }
+    // Keeps slamming open and shut.
+    void haunt(float time, float dt) override { angleDeg = slamDoor(angleDeg, 75.0f, horrorWeight, time, dt, slamOpen, nextSlam); }
+    bool slamOpen = false;
+    float nextSlam = 0.0f;
 };

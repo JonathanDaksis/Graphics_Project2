@@ -13,8 +13,9 @@
 //         x = -10       -3.5          x = 3.5
 //
 // Interactions (Scene1Objects.h): wheelchair (translation), ceiling fan (rotation),
-// heart monitor (colour), entrance door (hinge rotation). The two room doors open by
-// themselves when the player comes close.
+// heart monitor (colour), entrance door (hinge rotation). The two room doors open and
+// close with E (toggleNearestDoor). Horror: lamps swing, fan races and lurches, monitor
+// flashes like lightning, every door keeps slamming open and shut.
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -131,7 +132,7 @@ public:
         lit.setVec3("tint", LAMP_COLOR);
         for (const LampPart& part : lampParts)
         {
-            lit.setMat4("model", part.matrix);
+            lit.setMat4("model", lampSwing[part.lamp] * part.matrix);
             lit.setFloat("tintAmount", part.glows ? 1.0f : 0.0f);
             part.mesh->Draw(lit);
         }
@@ -186,25 +187,58 @@ public:
         return d.openAngleDeg != 0.0f ? glm::clamp(d.angleDeg / d.openAngleDeg, 0.0f, 1.0f) : 0.0f;
     }
 
+    // E key (when no interactable is in reach): opens or closes the room door nearest to
+    // `p`. Returns the door's index, or -1 if none is within `reach` metres.
+    int toggleNearestDoor(glm::vec3 p, float reach = 2.0f)
+    {
+        int best = -1;
+        float bestDist = reach;
+        for (int i = 0; i < 2; i++)   // the two room doors; the entrance is an interactable
+        {
+            glm::vec3 to = p - glm::vec3(DOOR_X[i], p.y, Z_CORRIDOR);
+            if (glm::length(to) < bestDist) { bestDist = glm::length(to); best = i; }
+        }
+        if (best >= 0)
+        {
+            Door& d = doors[best];
+            d.targetDeg = (d.targetDeg == 0.0f) ? d.openAngleDeg : 0.0f;
+        }
+        return best;
+    }
+
     void update(const FrameContext& f) override
     {
         camPos = f.camPos;
 
-        // Room doors open by themselves while the player is near the doorway.
-        for (int i = 0; i < 2; i++)
-        {
-            glm::vec3 to = f.playerPos - glm::vec3(DOOR_X[i], 0.0f, Z_CORRIDOR);
-            to.y = 0.0f;
-            doors[i].targetDeg = glm::length(to) < 2.0f ? doors[i].openAngleDeg : 0.0f;
-        }
-        // Swing towards the target angle at a steady speed (time-based).
-        const float speed = 150.0f;   // degrees per second
+        float step = f.dt * 0.7f;   // horror fades in and out over ~1.5 s
+        horrorWeight += glm::clamp((f.horror ? 1.0f : 0.0f) - horrorWeight, -step, step);
+
+        // Room doors: towards the angle the player chose with E; in horror they slam open
+        // and shut by themselves, then go back to the player's choice.
         for (int i = 0; i < 2; i++)
         {
             Door& d = doors[i];
-            float diff = d.targetDeg - d.angleDeg;
-            float step = speed * f.dt;
-            d.angleDeg = (std::abs(diff) <= step) ? d.targetDeg : d.angleDeg + (diff > 0 ? step : -step);
+            if (f.horror)
+                d.angleDeg = slamDoor(d.angleDeg, d.openAngleDeg, 1.0f, f.time + 2.3f * i, f.dt, d.slamOpen, d.nextSlam);
+            else
+            {
+                float diff = d.targetDeg - d.angleDeg, move = 150.0f * f.dt;   // degrees per second
+                d.angleDeg = (std::abs(diff) <= move) ? d.targetDeg : d.angleDeg + (diff > 0 ? move : -move);
+            }
+        }
+
+        // Lamps swing on their cables from the ceiling mount, each out of step with the others;
+        // the light moves with the bulb.
+        for (size_t i = 0; i < lampSwing.size(); i++)
+        {
+            float k = (float)i;
+            float ax = horrorWeight * (16.0f * std::sin(f.time * 1.7f + k * 1.3f) + 6.0f * noise(f.time * 2.0f + k * 7.0f));
+            float az = horrorWeight * (11.0f * std::sin(f.time * 1.2f + k * 2.1f) + 6.0f * noise(f.time * 2.3f + k * 3.0f));
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), lampPivot[i]);
+            m = glm::rotate(m, glm::radians(ax), glm::vec3(1, 0, 0));
+            m = glm::rotate(m, glm::radians(az), glm::vec3(0, 0, 1));
+            lampSwing[i] = glm::translate(m, -lampPivot[i]);
+            lamps[i] = glm::vec3(lampSwing[i] * glm::vec4(lampRest[i], 1.0f));
         }
 
         // Horror motion (each object skips it while its interaction runs).
@@ -263,13 +297,17 @@ private:
     std::vector<Placed> placed;
     std::vector<glm::vec3> lamps;            // where each lamp's light comes from (its bulb)
     Model* lampModel = nullptr;
-    struct LampPart { Mesh* mesh; glm::mat4 matrix; bool glows; };
+    struct LampPart { Mesh* mesh; glm::mat4 matrix; bool glows; int lamp; };
+    std::vector<glm::vec3> lampPivot, lampRest;   // per lamp: ceiling mount, bulb at rest
+    std::vector<glm::mat4> lampSwing;            // per lamp: horror swing around the mount
+    float horrorWeight = 0.0f;                   // 0 = normal, 1 = full horror
     std::vector<LampPart> lampParts;         // every part of every lamp, with its own matrix
     std::map<std::string, Model*> loaded;    // each file is loaded once, then reused
 
     // A door leaf that turns around a vertical hinge on one edge.
     // angleDeg 0 = closed in its doorway; it swings towards targetDeg (0 or openAngleDeg).
-    struct Door { glm::vec3 hinge; float baseYawDeg; float angleDeg; float targetDeg; float openAngleDeg; };
+    struct Door { glm::vec3 hinge; float baseYawDeg; float angleDeg; float targetDeg; float openAngleDeg;
+                  bool slamOpen = false; float nextSlam = 0.0f; };   // horror slamming state
     Model* doorModel = nullptr;
     std::vector<Door> doors;
     glm::vec3 doorScale{ 1.0f };       // fits the leaf to the doorway (DOOR_W x DOOR_H)
@@ -524,9 +562,12 @@ private:
             for (Mesh& mesh : lampModel->meshes)
             {
                 glm::mat4 m = partIs(mesh, "Cable") ? stem : partIs(mesh, "Lamp_Holder_") ? mount : lamp;
-                lampParts.push_back({ &mesh, m, partIs(mesh, "Glass") });
+                lampParts.push_back({ &mesh, m, partIs(mesh, "Glass"), (int)lamps.size() });
             }
             lamps.push_back(glm::vec3(p.x, bottomY + 0.05f, p.y));   // light comes from the bottom of the shade
+            lampRest.push_back(lamps.back());
+            lampPivot.push_back(glm::vec3(p.x, HEIGHT, p.y));
+            lampSwing.push_back(glm::mat4(1.0f));
         }
     }
 

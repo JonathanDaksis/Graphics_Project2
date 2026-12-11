@@ -299,7 +299,9 @@ Lights lights;                               // one for the whole game
 - Scene 1 has inner walls: check `scene->canStand(x, z)` as well as `bounds()` when moving the player (the Morgue returns true).
 - Scene 1's model loader includes Assimp headers, so the game target needs
   `target_link_libraries(... assimp::assimp model_loader)` and `PROJECT_ROOT` like the sandboxes.
-- Room doors in Scene 1 open by themselves when the player is near; E is only for the 4 interactables.
+- Scene 1's room doors open and close with E: when E finds no interactable in range and angle, call
+  `static_cast<Scene1Corridor*>(scene)->toggleNearestDoor(playerPos)` (or `dynamic_cast` it when on Scene 1).
+- Scene 1 sounds: `Scene1Sounds sounds; sounds.init(dir, scene1); sounds.update(scene1, playerPos, dt, horror);`
 
 ## 6. Rules for working independently
 

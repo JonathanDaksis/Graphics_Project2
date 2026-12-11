@@ -2,12 +2,11 @@
 // Not part of the final game (Member A owns src/main.cpp, the player and cameras).
 //
 // Keys:  W/S forward/back, A/D sideways, arrows turn/look, T top view on/off, Esc quit.
-//        E: interact (wheelchair, ceiling fan, heart monitor, entrance door) when close and facing it.
-//        The room doors open by themselves when you walk up to them.
+//        E: interact (wheelchair, ceiling fan, heart monitor, entrance door) when close and facing it;
+//           otherwise open / close the room door you are standing near.
 //        Mouse: hold the left button and drag to look around (like the arrows).
 //        I / O / P: cycle the moonlight / ceiling lamps / flashlight: 1 -> 0 -> 0.3 -> 0.7 -> 1.
-//        L: lamp colour drifts on its own.  H: horror mode (lights dim, flicker, red flashlight).
-//        H: horror mode.
+//        L: lamp colour drifts on its own.  H: horror mode (lights flicker, lamps swing, doors slam...).
 // Command line (for screenshots):  b_sandbox [x z yawDeg pitchDeg] [top] [--horror] [--start N]
 
 #include <glad/glad.h>
@@ -217,10 +216,11 @@ int main(int argc, char** argv)
             activeTime = 0.0f;
             startObj = -1;
         }
-        if (interactPressed && !activeObj && !topView && (activeObj = pickObject()))
+        if (interactPressed && !activeObj && !topView)
         {
-            activeObj->start();
-            activeTime = 0.0f;
+            activeObj = pickObject();
+            if (activeObj) { activeObj->start(); activeTime = 0.0f; }
+            else scene.toggleNearestDoor(eye);   // nothing to interact with: open / close a room door
         }
         interactPressed = false;
 
@@ -249,7 +249,7 @@ int main(int argc, char** argv)
 
         // ---- Doors, horror motion, sounds ----
         scene.update(frame);
-        sounds.update(scene, eye, dt);
+        sounds.update(scene, eye, dt, horror);
 
         glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
