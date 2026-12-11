@@ -266,13 +266,13 @@ Play the game and tick each item. Anything unticked is the owner's job for Frida
 | Camera flies to each object, then returns; object resets | A + scene owner | |
 | Scene switch with 1 / 2 at any time | A | |
 | Horror: camera shakes | A | |
-| Lighting in our own shaders | B | |
-| Directional, point and spot each clearly visible | B | |
-| Light keys / automatic light effect work | B | |
-| Horror: lights dim and flicker | B | |
-| Ward: 8+ unique textured models, realistic | B | |
-| Ward: 4 interactions, several animation types | B | |
-| Ward: objects move on their own in horror mode | B | |
+| Lighting in our own shaders | B |✓ |
+| Directional, point and spot each clearly visible | B |✓ |
+| Light keys / automatic light effect work | B |✓ |
+| Horror: lights dim and flicker | B |✓ |
+| Ward: 8+ unique textured models, realistic | B |✓ |
+| Ward: 4 interactions, several animation types | B |✓ |
+| Ward: objects move on their own in horror mode | B |✓ |
 | Models loaded from files with textures | C | |
 | Morgue: 8+ unique textured models, none shared with Ward | C | |
 | Morgue: 4 interactions, several animation types | C | |
@@ -281,6 +281,25 @@ Play the game and tick each item. Anything unticked is the owner's job for Frida
 | Clean build from a fresh clone, no compile errors | A | |
 
 ---
+
+### Plugging in Member B's part (for A's `main.cpp`)
+
+```cpp
+#include "render/Lights.h"
+#include "scenes/scene1/Scene1Corridor.h"   // Scene 1 (corridor, patient room, MRI room)
+
+Lights lights;                               // one for the whole game
+// key callback, on GLFW_PRESS:  lights.onKey(key);   // I / O / P / L
+// every frame, after shader.use() and the camera uniforms:
+//   lights.apply(shader, scene->lights(), frame, /*flashlight=*/ normal view only);
+//   scene->update(frame); scene->draw(shader);
+```
+
+- Also set `material.specularStrength` (0.3) and `material.shininess` (32) once.
+- Scene 1 has inner walls: check `scene->canStand(x, z)` as well as `bounds()` when moving the player (the Morgue returns true).
+- Scene 1's model loader includes Assimp headers, so the game target needs
+  `target_link_libraries(... assimp::assimp model_loader)` and `PROJECT_ROOT` like the sandboxes.
+- Room doors in Scene 1 open by themselves when the player is near; E is only for the 4 interactables.
 
 ## 6. Rules for working independently
 
