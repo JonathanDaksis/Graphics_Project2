@@ -13,7 +13,7 @@
 //         x = -10       -3.5          x = 3.5
 //
 // Interactions (Scene1Objects.h): wheelchair (translation), ceiling fan (rotation),
-// heart monitor (colour), entrance door (hinge rotation). The two room doors open and
+// heart monitor (colour), medical cart (rotation: rolls out, turns, rolls back). The two room doors open and
 // close with E (toggleNearestDoor). Horror: lamps swing, fan races and lurches, monitor
 // flashes like lightning, every door keeps slamming open and shut.
 
@@ -113,9 +113,7 @@ public:
             // Cut-away: leave out what hangs above the tiles (wall clocks, ceiling fan).
             glm::vec3 bottom(p.matrix * glm::vec4((p.lo.x + p.hi.x) * 0.5f, p.lo.y, (p.lo.z + p.hi.z) * 0.5f, 1.0f));
             if (!showCeiling && bottom.y > WALL_SPLIT) continue;
-            glm::mat4 m = p.matrix;
-            if (i == wheelchairIdx) m = wheelchair.apply(m);
-            if (i == fanIdx) m = fan.apply(m);
+            glm::mat4 m = matrixOf(i);
             if (i == monitorIdx)
             {
                 lit.setVec3("tint", monitor.tintColor);
@@ -179,16 +177,17 @@ public:
         return false;
     }
 
-    // Furniture: the player may not walk into any placed model (the wheelchair where it is now).
+    // Furniture: the player may not walk into any placed model (moving ones where they are now).
     bool blocked(float x, float z) const override
     {
         for (int i = 0; i < (int)placed.size(); i++)
         {
             const Placed& p = placed[i];
-            glm::mat4 m = (i == wheelchairIdx) ? wheelchair.apply(p.matrix) : p.matrix;
-            if (footprint::blocks(m, p.lo, p.hi, x, z)) return true;
+            if (footprint::blocks(matrixOf(i), p.lo, p.hi, x, z)) return true;
         }
-        return false;
+        // The circle the cart sweeps while it turns: she never stands where it would hit her.
+        glm::vec3 c = cart.centre + cart.outDir * cart.outDistance;
+        return glm::length(glm::vec2(x - c.x, z - c.z)) < cart.swingRadius + footprint::PLAYER_RADIUS;
     }
 
     // ---- Doors ----
@@ -212,7 +211,7 @@ public:
     {
         int best = -1;
         float bestDist = reach;
-        for (int i = 0; i < 2; i++)   // the two room doors; the entrance is an interactable
+        for (int i = 0; i < 2; i++)   // the two room doors
         {
             glm::vec3 to = p - glm::vec3(DOOR_X[i], p.y, Z_CORRIDOR);
             if (glm::length(to) < bestDist) { bestDist = glm::length(to); best = i; }
@@ -264,8 +263,7 @@ public:
         wheelchair.horror(f.horror, f.time, f.dt);
         fan.horror(f.horror, f.time, f.dt);
         monitor.horror(f.horror, f.time, f.dt);
-        entrance.horror(f.horror, f.time, f.dt);
-        doors[2].angleDeg = entrance.angleDeg;
+        cart.horror(f.horror, f.time, f.dt);
     }
 
     // Where each looping sound comes from, and which room it is in.
@@ -276,9 +274,20 @@ private:
     Wheelchair wheelchair;
     CeilingFan fan;
     HeartMonitor monitor;
-    EntranceDoor entrance;
-    std::vector<Interactable*> objects{ &wheelchair, &fan, &monitor, &entrance };
+    MedicalCart cart;
+    std::vector<Interactable*> objects{ &wheelchair, &fan, &monitor, &cart };
     int wheelchairIdx = -1, fanIdx = -1, monitorIdx = -1;   // their entries in `placed`
+    int cartIdx = -1, cartItemsEnd = -1;   // the cart, then what stands on it, up to (not incl.) cartItemsEnd
+
+    // The model matrix of placed[i] right now, with any moving object's animation.
+    glm::mat4 matrixOf(int i) const
+    {
+        glm::mat4 m = placed[i].matrix;
+        if (i == wheelchairIdx) m = wheelchair.apply(m);
+        if (i == fanIdx) m = fan.apply(m);
+        if (i >= cartIdx && i < cartItemsEnd) m = cart.apply(m);
+        return m;
+    }
     glm::vec3 camPos{ 0.0f };
 
     // Range, viewing angle, camera pose and duration of each interaction.
@@ -289,7 +298,7 @@ private:
 
         wheelchair.position = { 2.2f, 0.5f, 1.5f };
         wheelchair.home = { 2.2f, 0.0f, 1.5f };
-        wheelchair.runLength = 10.2f;   // to x = -8.0, short of the entrance door
+        wheelchair.runLength = 10.2f;   // to x = -8.0, short of the west wall
         wheelchair.range = 2.0f; wheelchair.maxAngleDeg = 35.0f;
         wheelchair.focusCamPos = { -2.0f, 1.7f, 2.5f }; wheelchair.focusCamTarget = { 1.0f, 0.4f, 1.5f };
         wheelchair.duration = 4.0f;
@@ -305,10 +314,16 @@ private:
         monitor.focusCamPos = { -4.6f, 1.4f, -3.2f }; monitor.focusCamTarget = heartMonitorPos;
         monitor.duration = 4.0f;
 
-        entrance.position = { X_MIN + 0.15f, 1.1f, 1.5f };
-        entrance.range = 2.0f; entrance.maxAngleDeg = 35.0f;
-        entrance.focusCamPos = { -7.2f, 1.6f, 2.4f }; entrance.focusCamTarget = { -9.7f, 1.1f, 1.4f };
-        entrance.duration = 4.0f;
+        const Placed& c = placed[cartIdx];
+        cart.centre = glm::vec3(c.matrix * glm::vec4((c.lo + c.hi) * 0.5f, 1.0f));
+        cart.centre.y = 0.0f;
+        cart.outDir = glm::vec3(1.0f, 0.0f, 0.0f);   // the cart stands against the west wall
+        cart.swingRadius = 0.5f * std::sqrt(c.size.x * c.size.x + c.size.z * c.size.z);
+        cart.outDistance = (X_MIN + WALL / 2.0f) + cart.swingRadius + 0.04f - cart.centre.x;   // just clear of the wall for the whole turn
+        cart.position = cart.centre + glm::vec3(0.0f, 0.7f, 0.0f);
+        cart.range = 2.0f; cart.maxAngleDeg = 35.0f;
+        cart.focusCamPos = { -7.2f, 1.9f, -0.7f }; cart.focusCamTarget = cart.centre + glm::vec3(0.4f, 0.6f, 0.0f);
+        cart.duration = 6.0f;
     }
 
     struct Placed { std::string name; Model* model; glm::mat4 matrix; glm::vec3 size; glm::vec3 lo, hi; };   // lo / hi: its box in the file
@@ -460,10 +475,12 @@ private:
 
         // Medical cart against the west wall (turned so its long side runs along the
         // wall), with the med box, notepad and syringe on its top shelf.
-        Placed& cart = place("medical cart", "medical_cart/medical_cart.fbx", "diffuse.jpg", 1.35f, { -9.55f, 0.0f, -1.7f }, { 0, 90, 0 });
-        place("med box",       "med_box/med_box.fbx",                "diffuse.png", 0.4f,  { -9.55f, cart.size.y, -2.0f }, { 0, 90, 0 });
-        place("notepad",       "notepad/notepad.fbx",                "diffuse.png", 0.3f,  { -9.55f, cart.size.y, -1.35f });
-        place("syringe",       "syringe/syringe.fbx",                "diffuse.png", 0.15f, { -9.45f, cart.size.y, -1.65f });
+        Placed& cartModel = place("medical cart", "medical_cart/medical_cart.fbx", "diffuse.jpg", 1.35f, { -9.55f, 0.0f, -1.7f }, { 0, 90, 0 });
+        place("med box",       "med_box/med_box.fbx",                "diffuse.png", 0.4f,  { -9.55f, cartModel.size.y, -2.0f }, { 0, 90, 0 });
+        place("notepad",       "notepad/notepad.fbx",                "diffuse.png", 0.3f,  { -9.55f, cartModel.size.y, -1.35f });
+        place("syringe",       "syringe/syringe.fbx",                "diffuse.png", 0.15f, { -9.45f, cartModel.size.y, -1.65f });
+        cartIdx = (int)placed.size() - 4;   // the cart and the three things on it
+        cartItemsEnd = (int)placed.size();
 
         // ---- MRI room (x -3.5 .. 3.5) ----
         place("MRI machine",   "mri/mri.fbx",                        "",            3.3f,  { MRI_X, 0.0f, MRI_Z });
@@ -520,10 +537,6 @@ private:
         // Turning by -90 swings the leaf into the room.
         doors.push_back({ { DOOR_X[0] + half, 0.0f, Z_CORRIDOR }, 0.0f,   0.0f,   0.0f, -95.0f });   // patient room: closed
         doors.push_back({ { DOOR_X[1] + half, 0.0f, Z_CORRIDOR }, 0.0f,   0.0f,   0.0f, -95.0f });   // MRI room: closed
-        // Entrance behind the spawn point: flat against the west wall, closed.
-        // Turned +90 so the same side faces the corridor as on the room doors; the leaf
-        // then extends towards +Z from the hinge.
-        doors.push_back({ { X_MIN + WALL / 2.0f + 0.05f, 0.0f, 1.5f - half }, 90.0f, 0.0f, 0.0f, 0.0f });
     }
 
     void placeLamps()

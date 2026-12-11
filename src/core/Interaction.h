@@ -23,6 +23,7 @@ public:
     static constexpr float FLY = 0.8f;   // seconds to fly in, and to fly back
 
     bool running() const { return active != nullptr; }
+    const Interactable* current() const { return active; }
 
     // E pressed. Ignored while an object runs.
     void press(const Player& p, Scene& scene)

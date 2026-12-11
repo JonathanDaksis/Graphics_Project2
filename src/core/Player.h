@@ -117,9 +117,21 @@ public:
         if (glm::length(velocity) < 0.01f) { velocity = glm::vec3(0.0f); return; }
 
         glm::vec3 step = velocity * dt;
-        bool stuck = !canStand(scene, feet.x, feet.z);   // e.g. a door closed on her: she may still step out
-        if (stuck || canStand(scene, feet.x + step.x, feet.z)) feet.x += step.x; else velocity.x = 0.0f;
-        if (stuck || canStand(scene, feet.x, feet.z + step.z)) feet.z += step.z; else velocity.z = 0.0f;
+        // Where she may step. If she is already somewhere she may not stand, she may still
+        // step out, but never out of the scene: a door closed on her in its doorway, or the
+        // racing wheelchair ran into her (then the walls still count).
+        Bounds b = scene.bounds();
+        auto inside = [&](float x, float z) { return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ; };
+        bool inWall = !scene.canStand(feet.x, feet.z);
+        bool inFurniture = scene.blocked(feet.x, feet.z);
+        auto mayStep = [&](float x, float z)
+        {
+            if (inWall) return inside(x, z);
+            if (inFurniture) return inside(x, z) && scene.canStand(x, z);
+            return canStand(scene, x, z);
+        };
+        if (mayStep(feet.x + step.x, feet.z)) feet.x += step.x; else velocity.x = 0.0f;
+        if (mayStep(feet.x, feet.z + step.z)) feet.z += step.z; else velocity.z = 0.0f;
     }
 
     // model = translate(feet) * rotate(facing) * scale * (bottom centre to the origin)

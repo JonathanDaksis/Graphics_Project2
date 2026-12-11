@@ -2,7 +2,7 @@
 // Not part of the final game (Member A owns src/main.cpp, the player and cameras).
 //
 // Keys:  W/S forward/back, A/D sideways, arrows turn/look, T top view on/off, Esc quit.
-//        E: interact (wheelchair, ceiling fan, heart monitor, entrance door) when close and facing it;
+//        E: interact (wheelchair, ceiling fan, heart monitor) when close and facing it;
 //           otherwise open / close the room door you are standing near.
 //        Mouse: hold the left button and drag to look around (like the arrows).
 //        I / O / P: cycle the moonlight / ceiling lamps / flashlight: 1 -> 0 -> 0.3 -> 0.7 -> 1.

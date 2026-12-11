@@ -5,12 +5,14 @@
 //        F1 / F2 / F3 Top / Front / Side view, F4 perspective (again: first / third person),
 //        or click the buttons at the top of the window,
 //        E interact (Scene 1: else open / close the nearest door; perspective view only),
-//        1 / 2 scene, H horror, I / O / P light levels, L automatic light effect, Esc quit.
+//        1 / 2 scene, H horror (the camera shakes), I / O / P light levels, L automatic light effect, Esc quit.
 //
 // Screenshots without a window (for checking):
 //   hospital --shot out.bmp [--scene 2] [--third] [--horror] [--pose x z yawDeg pitchDeg] [--time seconds]
 //            [--view top|front|side] [--click x y] (a mouse click at window point x, y)
-//            [--e seconds] (press E then)  [--walk] (as if W is held)  [--cam x y z] (camera there, looking at the player's chest)
+//            [--e seconds] (press E then)
+//   hospital --test   checks all 8 interactions (in range and angle: starts and finishes;
+//                     out of range, or facing away: does not start) and prints a table  [--walk] (as if W is held)  [--cam x y z] (camera there, looking at the player's chest)
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -22,6 +24,8 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <cctype>
+#include <typeinfo>
 
 #include "Contract.h"
 #include "render/Shader.h"
@@ -107,6 +111,99 @@ static void mouseButtonCallback(GLFWwindow* window, int button, int action, int)
     clickAt(window, x, y);
 }
 
+// Horror camera shake: a constant tremble (a few sines at unrelated speeds, so it never
+// visibly repeats) plus a hard jolt every several seconds, as if something heavy slammed.
+// `weight` fades it in and out (0..1). The camera position and the point it looks at move
+// differently, so the view wobbles instead of just sliding. It grows with the distance to
+// what the camera looks at, so it is just as visible in the Top / Front / Side views.
+static void shakeCamera(glm::vec3& pos, glm::vec3& target, float t, float weight)
+{
+    if (weight <= 0.0f) return;
+    float size = 0.02f + 0.004f * glm::length(target - pos);
+    auto wave = [&](float a, float b, float c) { return std::sin(t * a) * 0.5f + std::sin(t * b + 1.7f) * 0.3f + std::sin(t * c + 4.1f) * 0.2f; };
+    float jolt = std::pow(std::max(0.0f, std::sin(t * 0.73f)), 60.0f) * 4.0f;   // a short spike every ~8.6 s
+    float amount = size * weight * (1.0f + jolt);
+    pos += glm::vec3(wave(13.1f, 23.7f, 31.3f), wave(17.3f, 29.1f, 7.9f), wave(11.9f, 19.3f, 37.1f)) * amount;
+    target += glm::vec3(wave(9.7f, 21.1f, 33.7f), wave(15.1f, 27.7f, 5.3f), wave(12.7f, 17.9f, 39.1f)) * amount * 2.0f;
+}
+
+static void enterScene(int i);
+
+// --test: every interactable in both scenes. For each, finds a floor spot inside its range
+// (where she may stand, in the same room) and checks that E there, facing it, starts exactly
+// that object and that it finishes after duration + the fly back. Then checks that E does
+// NOT start it from just outside its range, or from the same spot facing away.
+static int testInteractions()
+{
+    int failures = 0;
+    for (int si = 0; si < 2; si++)
+    {
+        Scene& scene = *game.scenes[si];
+        enterScene(si);
+        auto* corridor = dynamic_cast<Scene1Corridor*>(&scene);
+        std::vector<Interactable*>& objs = scene.interactables();
+        for (size_t k = 0; k < objs.size(); k++)
+        {
+            Interactable* o = objs[k];
+            std::string name = typeid(*o).name();
+            while (!name.empty() && std::isdigit((unsigned char)name[0])) name.erase(0, 1);   // GCC's type name: drop the length prefix
+            // Floor spots `dist` from the object, in 32 directions, where she may stand.
+            auto spotsAt = [&](float dist) {
+                std::vector<glm::vec3> out;
+                for (int a = 0; a < 32; a++)
+                {
+                    float ang = a * 6.2831853f / 32.0f;
+                    glm::vec3 p(o->position.x + std::cos(ang) * dist, 0.0f, o->position.z + std::sin(ang) * dist);
+                    if (!Player::canStand(scene, p.x, p.z)) continue;
+                    if (corridor && corridor->roomAt(p) != corridor->roomAt(o->position)) continue;
+                    out.push_back(p);
+                }
+                return out;
+            };
+            auto faceYaw = [&](glm::vec3 from) { glm::vec3 d = o->position - from; return glm::degrees(std::atan2(d.z, d.x)); };
+            auto tryE = [&](glm::vec3 at, float yaw) {
+                game.interaction.cancel();
+                game.player.place(at, yaw);
+                game.interaction.press(game.player, scene);
+                return game.interaction.current();
+            };
+
+            // In range: a spot where E, facing it, picks this object (where several objects
+            // are in reach, E takes the nearest, so not every spot does).
+            glm::vec3 spot;
+            bool found = false, starts = false, finishes = false, outOfRange = true, facingAway = true;
+            for (float f : { 0.7f, 0.5f, 0.3f })
+                for (glm::vec3 p : spotsAt(o->range * f))
+                {
+                    found = true;
+                    if (!starts && tryE(p, faceYaw(p)) == o) { starts = true; spot = p; }
+                }
+            if (starts)
+            {
+                tryE(spot, faceYaw(spot));
+                // Run it: duration, then the camera's flight back, in 60 fps steps.
+                glm::vec3 cp(0.0f), ct(0.0f);
+                for (float t = 0.0f; starts && t < o->duration + Interaction::FLY + 0.1f; t += 1.0f / 60.0f)
+                    game.interaction.update(1.0f / 60.0f, cp, ct);
+                finishes = starts && !game.interaction.running();
+                facingAway = tryE(spot, faceYaw(spot) + 180.0f) != o;
+            }
+            // Out of range: from every spot just outside it, facing it, E never picks it.
+            for (glm::vec3 p : spotsAt(o->range + 0.3f))
+                if (tryE(p, faceYaw(p)) == o) outOfRange = false;
+            game.interaction.cancel();
+            bool ok = found && starts && finishes && outOfRange && facingAway;
+            if (!ok) failures++;
+            std::printf("scene %d  %-14s range %.1f m, angle %2.0f deg | in range: %s, finishes: %s | out of range: %s | facing away: %s  %s\n",
+                        si + 1, name.c_str(), o->range, o->maxAngleDeg,
+                        found ? (starts ? "starts" : "NO START") : "NO SPOT", finishes ? "yes" : "NO",
+                        outOfRange ? "ignored" : "STARTED", facingAway ? "ignored" : "STARTED", ok ? "OK" : "<-- FAIL");
+        }
+    }
+    std::printf("%s\n", failures ? "SOME INTERACTIONS FAILED" : "all interactions OK");
+    return failures;
+}
+
 static void framebufferSizeCallback(GLFWwindow*, int width, int height) { glViewport(0, 0, width, height); }
 
 static void enterScene(int i)
@@ -140,6 +237,7 @@ int main(int argc, char** argv)
 {
     // ---- Command line (screenshots) ----
     const char* shotFile = nullptr;
+    bool selfTest = false;
     int startScene = 0;
     bool startThird = false, posed = false, camOverride = false;
     glm::vec3 camAt(0.0f);
@@ -151,6 +249,7 @@ int main(int argc, char** argv)
     {
         std::string a = argv[i];
         if (a == "--shot" && i + 1 < argc) shotFile = argv[++i];
+        else if (a == "--test") selfTest = true;
         else if (a == "--scene" && i + 1 < argc) startScene = std::atoi(argv[++i]) == 2 ? 1 : 0;
         else if (a == "--third") startThird = true;
         else if (a == "--walk") game.player.forceWalk = true;
@@ -180,7 +279,7 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    if (shotFile) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // screenshot runs stay off screen
+    if (shotFile || selfTest) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // screenshot runs stay off screen
     GLFWwindow* window = glfwCreateWindow(1280, 720, "St. Agatha's Hospital", nullptr, nullptr);
     if (!window) { std::cerr << "Failed to create window\n"; glfwTerminate(); return -1; }
     glfwMakeContextCurrent(window);
@@ -205,6 +304,7 @@ int main(int argc, char** argv)
 
     Scene1Sounds sounds1;
     Scene2Sounds sounds2;
+    if (selfTest) { int failed = testInteractions(); glfwTerminate(); return failed ? 1 : 0; }
     if (!shotFile)
     {
         sounds1.init(path("assets/scene1/sounds"), corridor);
@@ -217,6 +317,7 @@ int main(int argc, char** argv)
     if (startView >= 0) pressButton(startView);
     if (clickX >= 0.0) clickAt(window, clickX, clickY);
 
+    float shakeWeight = 0.0f;   // horror camera shake, 0..1
     float lastFrame = (float)glfwGetTime();
     int frameCount = 0;
     while (!glfwWindowShouldClose(window))
@@ -243,6 +344,8 @@ int main(int argc, char** argv)
         game.camera.update(game.player, *scene, dt, aspect);
         glm::vec3 camPos = game.camera.pos, camTarget = game.camera.target;
         game.interaction.update(dt, camPos, camTarget);
+        shakeWeight = glm::clamp(shakeWeight + (game.horror ? dt : -dt) / 1.2f, 0.0f, 1.0f);   // fades over 1.2 s
+        shakeCamera(camPos, camTarget, now, shakeWeight);
         if (camOverride) { camPos = camAt; camTarget = game.player.feet + glm::vec3(0.0f, 1.1f, 0.0f); }
         glm::vec3 front = glm::normalize(camTarget - camPos);
 

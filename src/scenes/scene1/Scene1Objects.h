@@ -180,6 +180,49 @@ protected:
     }
 };
 
+// Rotation (and translation): the medical cart rolls out from the wall, turns one slow full
+// circle, and rolls back. It must leave the wall first: turning in place would swing its
+// long end through it. What stands on its top shelf moves with it (same matrix).
+// Horror: it shudders and twitches on its wheels.
+class MedicalCart : public Scene1Object
+{
+public:
+    glm::vec3 centre{ 0.0f };      // the vertical line it turns around (its middle, on the floor)
+    glm::vec3 outDir{ 1.0f, 0.0f, 0.0f };   // away from the wall
+    float outDistance = 0.5f;      // metres
+    float swingRadius = 0.7f;      // half its diagonal: how far its corners reach while it turns
+    float angleDeg = 0.0f;
+    float offset = 0.0f;           // metres along outDir
+    glm::vec3 shake{ 0.0f };       // horror: x = yaw jitter (degrees), y/z unused
+    glm::vec3 drift{ 0.0f };       // horror: offset in metres
+
+    glm::mat4 apply(const glm::mat4& base) const
+    {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), centre + outDir * offset + drift);
+        m = glm::rotate(m, glm::radians(angleDeg + shake.x), glm::vec3(0, 1, 0));
+        return glm::translate(m, -centre) * base;
+    }
+
+    void start() override { Scene1Object::start(); shake = drift = glm::vec3(0.0f); }
+
+protected:
+    // 0 - 20%: roll out; 20 - 85%: one turn, easing in and out; 85 - 100%: roll back.
+    void animate(float p, float) override
+    {
+        auto ease = [](float a, float b, float x) { float t = glm::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
+        offset = outDistance * (ease(0.0f, 0.2f, p) - ease(0.85f, 1.0f, p));
+        angleDeg = 360.0f * ease(0.2f, 0.85f, p);
+    }
+    void restore() override { angleDeg = 0.0f; offset = 0.0f; shake = drift = glm::vec3(0.0f); }
+    void haunt(float time, float) override
+    {
+        float w = horrorWeight;
+        float jolt = hash(std::floor(time * 2.0f) + 7.0f) > 0.75f ? 3.0f : 1.0f;   // now and then a sharp twitch
+        shake = w * jolt * glm::vec3(1.5f * noise(time * 9.0f), 0.0f, 0.0f);
+        drift = w * jolt * glm::vec3(0.02f * noise(time * 11.0f + 3.0f), 0.0f, 0.02f * noise(time * 10.0f + 29.0f));
+    }
+};
+
 // Colour change: the screen pulses red (tint / tintAmount in lit.frag).
 class HeartMonitor : public Scene1Object
 {
@@ -204,18 +247,3 @@ protected:
     }
 };
 
-// Hinge rotation: the entrance door creaks open on its hinge edge and swings shut.
-// Scene1Corridor draws it with translate(hinge) * rotate(angle) * translate(-hinge).
-class EntranceDoor : public Scene1Object
-{
-public:
-    float angleDeg = 0.0f;   // + swings into the corridor
-
-protected:
-    void animate(float p, float) override { angleDeg = 70.0f * outAndBack(p); }
-    void restore() override { angleDeg = 0.0f; }
-    // Keeps slamming open and shut.
-    void haunt(float time, float dt) override { angleDeg = slamDoor(angleDeg, 75.0f, horrorWeight, time, dt, slamOpen, nextSlam); }
-    bool slamOpen = false;
-    float nextSlam = 0.0f;
-};
