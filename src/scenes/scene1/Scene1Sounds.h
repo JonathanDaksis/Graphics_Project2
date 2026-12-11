@@ -9,9 +9,8 @@
 //      fades the sound out and a closed door makes it silent. From the other room the
 //      sound passes through both rooms' doors.
 //   3. Changes are smoothed over a fraction of a second, so nothing clicks.
-//   4. Horror mode crossfades: the normal heart beeps give way to a ventricular
-//      fibrillation alarm, and banging fades in over the MRI hum
-//      (both made by sounds/make_horror_sounds.py).
+//   4. Horror mode crossfades: the normal heart beeps give way to heart_monitor_horror.mp3,
+//      and banging fades in over the MRI hum (made by sounds/make_horror_sounds.py).
 
 #include "miniaudio.h"
 #include <glm/glm.hpp>
@@ -38,7 +37,7 @@ public:
         engineOk = true;
         load(sources[0], soundDir + "/heart_monitor.mp3", scene.heartMonitorSound(), 0, 1.0f);
         load(sources[1], soundDir + "/mri.mp3",           scene.mriSound(),          1, 0.8f);
-        load(sources[2], soundDir + "/heart_monitor_vfib.wav", scene.heartMonitorSound(), 0, 1.0f, true);
+        load(sources[2], soundDir + "/heart_monitor_horror.mp3", scene.heartMonitorSound(), 0, 1.0f, true);
         load(sources[3], soundDir + "/mri_banging.wav",   scene.mriSound(),          1, 1.0f, true);
         return true;
     }
