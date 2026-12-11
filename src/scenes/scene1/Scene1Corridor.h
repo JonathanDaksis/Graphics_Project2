@@ -466,7 +466,7 @@ private:
         place("wall clock",    "wall_clock/wall_clock.gltf",         "",            0.45f, { 2.4f, 2.2f, Z_BACK + WALL / 2.0f + 0.03f });     // beside the machine
 
         // ---- Corridor ----
-        place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.1f, { 2.2f, 0.0f, 1.5f }, { 0, 90, 0 });
+        place("wheelchair",    "wheelchair/wheelchair.gltf",         "textures/Wheel_Chair_diffuse.jpeg", 1.1f, { 2.2f, 0.0f, 1.5f }, { 0, 180, 0 });   // faces -X, down the corridor
         wheelchairIdx = (int)placed.size() - 1;
         // Rows of waiting chairs along the corridor's south wall, facing the doors.
         // NOTE: the same model twice; the project bans repeated models (see MEMBER_B_PLAN).
