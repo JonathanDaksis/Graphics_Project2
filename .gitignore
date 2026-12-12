@@ -48,3 +48,6 @@ assets/scene1/*
 
 # Raw sound downloads (cleaned copies go in assets/)
 /Sounds/
+
+# Recorded video (large; upload it to Drive instead)
+video/

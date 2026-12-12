@@ -192,3 +192,6 @@ elseif(APPLE)
 else()
   target_link_libraries(hospital PRIVATE GL dl pthread)
 endif()
+
+# Optional recording tool (tools/record/): not part of the game; skipped if the folder is absent.
+include(${CMAKE_SOURCE_DIR}/tools/record/record.cmake OPTIONAL)
