@@ -76,15 +76,6 @@ public:
         glBindVertexArray(0);
     }
 
-    // Member A: send changed `vertices` to the GPU again (the player's walk animation
-    // moves them every frame). Same count and layout as when the mesh was made.
-    void uploadVertices()
-    {
-        glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, vertices.size() * sizeof(Vertex), vertices.data());
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-    }
-
 private:
     unsigned int VBO, EBO;
 

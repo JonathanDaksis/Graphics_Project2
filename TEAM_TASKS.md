@@ -256,16 +256,16 @@ Play the game and tick each item. Anything unticked is the owner's job for Frida
 
 | Requirement | Owner | ✓ |
 |---|---|---|
-| Player model visible, moves with keyboard only | A | |
-| Movement is time-based | A | |
-| Cannot walk through walls in either scene | A + scene owner | |
-| First and third person work, upper body visible in third person | A | |
-| Top / Front / Side / Perspective buttons on screen, each frames the whole room | A | |
-| Player moves normally in every view, can return to normal navigation | A | |
-| E works only inside each object's range and angle | A | |
-| Camera flies to each object, then returns; object resets | A + scene owner | |
-| Scene switch with 1 / 2 at any time | A | |
-| Horror: camera shakes | A | |
+| Player model visible, moves with keyboard only | A |✓ |
+| Movement is time-based | A |✓ |
+| Cannot walk through walls in either scene | A + scene owner |✓ |
+| First and third person work, upper body visible in third person | A |✓ |
+| Top / Front / Side / Perspective buttons on screen, each frames the whole room | A |✓ |
+| Player moves normally in every view, can return to normal navigation | A |✓ |
+| E works only inside each object's range and angle | A |✓ |
+| Camera flies to each object, then returns; object resets | A + scene owner |✓ |
+| Scene switch with 1 / 2 at any time | A |✓ |
+| Horror: camera shakes | A |✓ |
 | Lighting in our own shaders | B |✓ |
 | Directional, point and spot each clearly visible | B |✓ |
 | Light keys / automatic light effect work | B |✓ |
@@ -273,12 +273,12 @@ Play the game and tick each item. Anything unticked is the owner's job for Frida
 | Ward: 8+ unique textured models, realistic | B |✓ |
 | Ward: 4 interactions, several animation types | B |✓ |
 | Ward: objects move on their own in horror mode | B |✓ |
-| Models loaded from files with textures | C | |
-| Morgue: 8+ unique textured models, none shared with Ward | C | |
-| Morgue: 4 interactions, several animation types | C | |
-| Morgue: objects move on their own in horror mode | C | |
-| 5 sound effects (bonus) | C | |
-| Clean build from a fresh clone, no compile errors | A | |
+| Models loaded from files with textures | C |✓ |
+| Morgue: 8+ unique textured models, none shared with Ward | C |✓ |
+| Morgue: 4 interactions, several animation types | C |✓ |
+| Morgue: objects move on their own in horror mode | C |✓ |
+| 5 sound effects (bonus) | C |✓ |
+| Clean build from a fresh clone, no compile errors | A |✓ |
 
 ---
 

@@ -17,6 +17,7 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "Contract.h"
 
@@ -53,21 +54,18 @@ protected:
     static float outAndBack(float progress) { return std::sin(glm::pi<float>() * progress); }   // 0 -> 1 -> 0
 };
 
-// "Random" numbers that are the same every run: hash() gives 0..1 for any number,
-// noise() is a smooth wander between -1 and 1 (value noise).
-inline float hash(float n) { float x = std::sin(n * 12.9898f) * 43758.5453f; return x - std::floor(x); }
-inline float noise(float x)
-{
-    float i = std::floor(x), f = x - i;
-    f = f * f * (3.0f - 2.0f * f);
-    return glm::mix(hash(i), hash(i + 1.0f), f) * 2.0f - 1.0f;
-}
+// A random number from 0 to 1, with C's rand() (as in learnopengl's Instancing chapter).
+inline float random01() { return (float)std::rand() / (float)RAND_MAX; }
+
+// A smooth wander between -1 and 1 for horror motion: two sines at unrelated speeds, so it
+// does not look like a plain back-and-forth.
+inline float wobble(float t) { return 0.6f * std::sin(t) + 0.4f * std::sin(t * 2.3f + 1.0f); }
 
 // Horror: something that keeps slamming open and shut. Returns the new angle; `open` and
 // `next` remember the state between frames. Each open or shut lasts 0.4 to 2 seconds.
 inline float slamDoor(float angle, float openDeg, float weight, float time, float dt, bool& open, float& next)
 {
-    if (time >= next) { open = !open; next = time + 0.4f + 1.6f * hash(time * 3.7f); }
+    if (time >= next) { open = !open; next = time + 0.4f + 1.6f * random01(); }
     float goal = open ? openDeg * weight : 0.0f;
     float step = 260.0f * dt;   // degrees per second: fast, like a slam
     return std::abs(goal - angle) <= step ? goal : angle + (goal > angle ? step : -step);
@@ -174,9 +172,9 @@ protected:
         float w = horrorWeight;
         float speed = 1100.0f + 350.0f * std::sin(time * 2.3f);   // degrees per second
         angleDeg = std::fmod(angleDeg + w * speed * dt, 360.0f);
-        float jolt = hash(std::floor(time * 3.0f)) > 0.8f ? 2.5f : 1.0f;
-        shake = w * jolt * glm::vec3(9.0f * noise(time * 2.7f), 0.0f, 9.0f * noise(time * 2.3f + 17.0f));
-        drift = w * jolt * glm::vec3(0.06f * noise(time * 3.1f + 5.0f), 0.0f, 0.06f * noise(time * 2.9f + 41.0f));
+        float jolt = std::sin(time * 1.7f) > 0.92f ? 2.5f : 1.0f;   // a hard jolt for a moment every ~3.7 s
+        shake = w * jolt * glm::vec3(9.0f * wobble(time * 2.7f), 0.0f, 9.0f * wobble(time * 2.3f + 17.0f));
+        drift = w * jolt * glm::vec3(0.06f * wobble(time * 3.1f + 5.0f), 0.0f, 0.06f * wobble(time * 2.9f + 41.0f));
     }
 };
 
@@ -209,17 +207,16 @@ protected:
     // 0 - 20%: roll out; 20 - 85%: one turn, easing in and out; 85 - 100%: roll back.
     void animate(float p, float) override
     {
-        auto ease = [](float a, float b, float x) { float t = glm::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
-        offset = outDistance * (ease(0.0f, 0.2f, p) - ease(0.85f, 1.0f, p));
-        angleDeg = 360.0f * ease(0.2f, 0.85f, p);
+        offset = outDistance * (glm::smoothstep(0.0f, 0.2f, p) - glm::smoothstep(0.85f, 1.0f, p));
+        angleDeg = 360.0f * glm::smoothstep(0.2f, 0.85f, p);
     }
     void restore() override { angleDeg = 0.0f; offset = 0.0f; shake = drift = glm::vec3(0.0f); }
     void haunt(float time, float) override
     {
         float w = horrorWeight;
-        float jolt = hash(std::floor(time * 2.0f) + 7.0f) > 0.75f ? 3.0f : 1.0f;   // now and then a sharp twitch
-        shake = w * jolt * glm::vec3(1.5f * noise(time * 9.0f), 0.0f, 0.0f);
-        drift = w * jolt * glm::vec3(0.02f * noise(time * 11.0f + 3.0f), 0.0f, 0.02f * noise(time * 10.0f + 29.0f));
+        float jolt = std::sin(time * 1.3f + 2.0f) > 0.9f ? 3.0f : 1.0f;   // now and then a sharp twitch
+        shake = w * jolt * glm::vec3(1.5f * wobble(time * 9.0f), 0.0f, 0.0f);
+        drift = w * jolt * glm::vec3(0.02f * wobble(time * 11.0f + 3.0f), 0.0f, 0.02f * wobble(time * 10.0f + 29.0f));
     }
 };
 
@@ -233,13 +230,15 @@ public:
 protected:
     void animate(float, float) override { tintAmount = 0.75f * (0.5f - 0.5f * std::cos(t * 2.0f * glm::pi<float>() * 1.2f)); }
     void restore() override { tintAmount = 0.0f; }
+    float strike = -1.0f, r = 0.0f;   // the current strike's number and its random 0..1
     // Lightning: every 0.7 s a strike of one to three quick flashes that die away fast,
     // over a dim red glow.
     void haunt(float time, float) override
     {
         const float period = 0.7f;
-        float n = std::floor(time / period), local = time - n * period, r = hash(n);
-        auto flash = [&](float at) { return local < at ? 0.0f : std::exp(-(local - at) * 25.0f); };
+        float n = std::floor(time / period), local = time - n * period;
+        if (n != strike) { strike = n; r = random01(); }   // a new strike: how many flashes
+        auto flash = [&](float at) { return local < at ? 0.0f : glm::max(0.0f, 1.0f - (local - at) * 10.0f); };   // fades in 0.1 s
         float v = flash(0.0f);
         if (r > 0.3f)  v = std::max(v, 0.8f * flash(0.09f));
         if (r > 0.65f) v = std::max(v, flash(0.2f));

@@ -1,21 +1,39 @@
 #pragma once
-// Floor footprints of furniture, so the player cannot walk through it (Member A).
-//
-// A model's box (its min / max corners in its own file's coordinates) is moved by its model
-// matrix; the 8 corners give a box on the floor in world space. Only things that start low
-// enough to walk into count: a ceiling fan, a hanging lamp or a wall clock does not block.
+// Furniture collision (Member A), with axis-aligned bounding boxes (AABB) as in learnopengl's
+// Breakout "Collision detection" chapter: two boxes collide when they overlap on both axes.
+// Here the boxes lie on the floor (x and z): the player is a small square around her feet,
+// and each model is the box around its corners after its model matrix. Only things that
+// start low enough to walk into count: a ceiling fan, a hanging lamp or a wall clock does not
+// block.
 
 #include <glm/glm.hpp>
-#include <algorithm>
 
 namespace footprint
 {
-    const float PLAYER_RADIUS = 0.25f;   // how close her centre may come to furniture
+    const float PLAYER_RADIUS = 0.25f;   // half the width of the player's square
     const float REACHES_DOWN_TO = 1.0f;  // a model whose bottom is higher than this does not block
 
-    // True if the floor point (x, z) is inside the model's footprint, grown by the player's radius.
+    // A box on the floor: its smallest corner (x, z) and its size.
+    struct FloorBox { glm::vec2 position, size; };
+
+    // learnopengl's CheckCollision (AABB - AABB).
+    inline bool checkCollision(const FloorBox& one, const FloorBox& two)
+    {
+        bool collisionX = one.position.x + one.size.x >= two.position.x && two.position.x + two.size.x >= one.position.x;
+        bool collisionY = one.position.y + one.size.y >= two.position.y && two.position.y + two.size.y >= one.position.y;
+        return collisionX && collisionY;
+    }
+
+    // The player's square when her feet are at (x, z).
+    inline FloorBox playerBox(float x, float z)
+    {
+        return { glm::vec2(x - PLAYER_RADIUS, z - PLAYER_RADIUS), glm::vec2(2.0f * PLAYER_RADIUS) };
+    }
+
+    // True if the player at (x, z) collides with the model whose box in its file is lo..hi.
     inline bool blocks(const glm::mat4& model, glm::vec3 lo, glm::vec3 hi, float x, float z)
     {
+        // The model's box in the world: around its 8 corners after the model matrix.
         glm::vec3 wlo(1e9f), whi(-1e9f);
         for (int i = 0; i < 8; i++)
         {
@@ -25,7 +43,7 @@ namespace footprint
             whi = glm::max(whi, w);
         }
         if (wlo.y > REACHES_DOWN_TO) return false;
-        const float r = PLAYER_RADIUS;
-        return x > wlo.x - r && x < whi.x + r && z > wlo.z - r && z < whi.z + r;
+        FloorBox furniture{ glm::vec2(wlo.x, wlo.z), glm::vec2(whi.x - wlo.x, whi.z - wlo.z) };
+        return checkCollision(playerBox(x, z), furniture);
     }
 }

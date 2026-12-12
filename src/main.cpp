@@ -287,11 +287,13 @@ int main(int argc, char** argv)
     glfwSetKeyCallback(window, keyCallback);
     glfwSetMouseButtonCallback(window, mouseButtonCallback);
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) { std::cerr << "Failed to init GLAD\n"; return -1; }
-    game.hud.init();
+    game.hud.init(path("shaders"), path("assets/hud"));
     glEnable(GL_DEPTH_TEST);
     glfwSwapInterval(1);
 
     Shader lit(path("shaders/lit.vert").c_str(), path("shaders/lit.frag").c_str());
+    // The player has a skeleton: the same lighting, with skinning in the vertex shader.
+    Shader skinned(path("shaders/skinned.vert").c_str(), path("shaders/lit.frag").c_str());
 
     // ---- Both scenes, their sounds, the player ----
     Scene1Corridor corridor;
@@ -300,7 +302,7 @@ int main(int argc, char** argv)
     morgue.load();
     game.scenes[0] = &corridor;
     game.scenes[1] = &morgue;
-    game.player.load(path("assets/player"));
+    game.player.load(path("assets/player/doctor"));
 
     Scene1Sounds sounds1;
     Scene2Sounds sounds2;
@@ -372,19 +374,24 @@ int main(int argc, char** argv)
         glClearColor(0.01f, 0.01f, 0.02f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        lit.use();
-        lit.setMat4("projection", frame.projection);
-        lit.setMat4("view", frame.view);
-        lit.setVec3("viewPos", camPos);
-        lit.setInt("material.texture_diffuse1", 0);
-        lit.setFloat("material.specularStrength", 0.3f);
-        lit.setFloat("material.shininess", 32.0f);
-        lit.setVec3("tint", 1.0f, 1.0f, 1.0f);
-        lit.setFloat("tintAmount", 0.0f);
-        // The flashlight is hers: off in Top / Front / Side, where the camera is far above.
-        game.lights.apply(lit, scene->lights(), frame, game.camera.isPerspective());
+        // Both shaders get the same camera, material and lights.
+        auto setUp = [&](Shader& shader)
+        {
+            shader.use();
+            shader.setMat4("projection", frame.projection);
+            shader.setMat4("view", frame.view);
+            shader.setVec3("viewPos", camPos);
+            shader.setInt("material.texture_diffuse1", 0);
+            shader.setFloat("material.specularStrength", 0.3f);
+            shader.setFloat("material.shininess", 32.0f);
+            shader.setVec3("tint", 1.0f, 1.0f, 1.0f);
+            shader.setFloat("tintAmount", 0.0f);
+            // The flashlight is hers: off in Top / Front / Side, where the camera is far above.
+            game.lights.apply(shader, scene->lights(), frame, game.camera.isPerspective());
+        };
+        setUp(lit);
         scene->draw(lit);
-        if (game.camera.showsPlayer()) game.player.draw(lit);
+        if (game.camera.showsPlayer()) { setUp(skinned); game.player.draw(skinned); }
 
         // ---- HUD: the view buttons, over everything ----
         int winW, winH;

@@ -185,9 +185,11 @@ public:
             const Placed& p = placed[i];
             if (footprint::blocks(matrixOf(i), p.lo, p.hi, x, z)) return true;
         }
-        // The circle the cart sweeps while it turns: she never stands where it would hit her.
+        // The square around the circle the cart sweeps while it turns: she never stands where
+        // it would hit her.
         glm::vec3 c = cart.centre + cart.outDir * cart.outDistance;
-        return glm::length(glm::vec2(x - c.x, z - c.z)) < cart.swingRadius + footprint::PLAYER_RADIUS;
+        footprint::FloorBox swing{ glm::vec2(c.x, c.z) - cart.swingRadius, glm::vec2(2.0f * cart.swingRadius) };
+        return footprint::checkCollision(footprint::playerBox(x, z), swing);
     }
 
     // ---- Doors ----
@@ -250,8 +252,8 @@ public:
         for (size_t i = 0; i < lampSwing.size(); i++)
         {
             float k = (float)i;
-            float ax = horrorWeight * (16.0f * std::sin(f.time * 1.7f + k * 1.3f) + 6.0f * noise(f.time * 2.0f + k * 7.0f));
-            float az = horrorWeight * (11.0f * std::sin(f.time * 1.2f + k * 2.1f) + 6.0f * noise(f.time * 2.3f + k * 3.0f));
+            float ax = horrorWeight * (16.0f * std::sin(f.time * 1.7f + k * 1.3f) + 6.0f * wobble(f.time * 2.0f + k * 7.0f));
+            float az = horrorWeight * (11.0f * std::sin(f.time * 1.2f + k * 2.1f) + 6.0f * wobble(f.time * 2.3f + k * 3.0f));
             glm::mat4 m = glm::translate(glm::mat4(1.0f), lampPivot[i]);
             m = glm::rotate(m, glm::radians(ax), glm::vec3(1, 0, 0));
             m = glm::rotate(m, glm::radians(az), glm::vec3(0, 0, 1));

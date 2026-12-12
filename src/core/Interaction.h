@@ -41,8 +41,8 @@ public:
         if (!active) return;
         time += dt;
         active->update(dt);
-        float in = ease(time / FLY);
-        float back = ease((time - active->duration) / FLY);
+        float in = glm::smoothstep(0.0f, FLY, time);   // eased: slow, fast, slow
+        float back = glm::smoothstep(active->duration, active->duration + FLY, time);
         camPos = glm::mix(glm::mix(camPos, active->focusCamPos, in), camPos, back);
         camTarget = glm::mix(glm::mix(camTarget, active->focusCamTarget, in), camTarget, back);
         if (time >= active->duration && !returned) { active->reset(); returned = true; }   // as the camera returns
@@ -60,8 +60,6 @@ private:
     Interactable* active = nullptr;
     float time = 0.0f;
     bool returned = false;
-
-    static float ease(float x) { x = glm::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
 
     static Interactable* pick(const Player& p, Scene& scene)
     {

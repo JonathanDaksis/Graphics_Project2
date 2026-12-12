@@ -1,23 +1,23 @@
 #pragma once
-// The camera attached to the player (Member A).
+// The camera attached to the player (Member A). Each mode gives a position and a point to
+// look at, for glm::lookAt (as in the labs' camera).
 //
-// First person: the camera is the nurse's eyes; her model is not drawn.
-// Third person: the camera floats behind and above her shoulder, looking past her head, so
-// her upper body is in view. If the spot behind her is inside a wall (Scene 1's corridor is
-// only 3 m wide), the camera slides in closer and rises to look down over her shoulder.
+// First person: the camera is the nurse's eyes (position = eye, target = eye + direction);
+// her model is not drawn.
+// Third person: behind and above her shoulder, so her upper body is in view:
+// position = head - forward * distance + right * side + up * height. If a wall is between her
+// and that spot (Scene 1's corridor is only 3 m wide), the next closer of five distances is used, and the
+// camera is clamped inside the scene with glm::clamp.
+// Top / Front / Side (F1 / F2 / F3, or the buttons): above the middle of the scene, high
+// enough that the whole scene fits in the 60 degree view; the scenes leave the ceiling out
+// when the camera is above it (Scene 1 also its upper walls: a cut-away view). Top looks
+// straight down, Front from the +Z side towards -Z, Side from the +X side towards -X. The
+// player keeps walking normally and is always drawn. F4 returns to first or third person; in
+// those, F4 switches between the two.
 //
-// Smoothness: the third-person camera never jumps. It glides towards where it should be
-// (exponential smoothing, so it is the same at any frame rate), pulls in quickly when a wall
-// comes between it and her, and backs out slowly when the wall is gone. F4 glides between
-// the two views as well. snap() jumps straight there (scene switch).
-//
-// Top / Front / Side (F1 / F2 / F3, or the buttons): fixed cameras that frame the whole
-// scene, worked out from its bounds() and the window's shape, so they fit both scenes. All
-// three look down from above the roof, so the scenes leave the ceiling out (Scene 1 also its
-// upper walls, a cut-away view) and the camera sees into every room: Top straight down,
-// Front from the +Z side looking towards -Z, Side from the +X side looking towards -X. The
-// player keeps walking normally and is always drawn. F4 returns to the perspective view she
-// was in (first or third person); in the perspective view F4 switches between the two.
+// The camera glides to each new position: every frame it moves part of the way there with
+// glm::mix (the part grows with dt, so the speed is the same at any frame rate).
+// snap() jumps straight there (scene switch).
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -56,100 +56,94 @@ public:
         eye = p.eye();
         blend += dt;
         glm::vec3 wantPos, wantTarget;
-        if (mode == FirstPerson)
-        {
-            wantPos = eye;
-            wantTarget = eye + p.lookDir();
-            distance = BACK;   // third person starts from full distance next time
-        }
-        else if (mode == ThirdPerson) thirdPerson(p, scene, dt, wantPos, wantTarget);
+        if (mode == FirstPerson) { wantPos = eye; wantTarget = eye + p.lookDir(); }
+        else if (mode == ThirdPerson) thirdPerson(p, scene, wantPos, wantTarget);
         else overview(scene, aspect, wantPos, wantTarget);
 
-        // First person follows her eyes exactly, except while gliding in from third person.
+        // First person follows her eyes exactly, except just after a change of view.
         bool glide = mode != FirstPerson || blend < 0.5f;
         if (snapNext || !glide) { pos = wantPos; target = wantTarget; snapNext = false; return; }
-        pos += (wantPos - pos) * follow(dt, 9.0f);
-        target += (wantTarget - target) * follow(dt, 12.0f);
+        pos = glm::mix(pos, wantPos, glm::min(1.0f, 8.0f * dt));
+        target = glm::mix(target, wantTarget, glm::min(1.0f, 12.0f * dt));
     }
 
 private:
-    static constexpr float BACK = 2.2f, UP = 0.45f, SIDE = 0.35f, CLOSEST = 0.3f;
+    static constexpr float BACK = 2.2f, UP = 0.45f, SIDE = 0.35f;
     glm::vec3 eye{ 0.0f };
-    float distance = BACK;   // the smoothed distance behind her
-    float blend = 1.0f;      // seconds since the view changed
+    float blend = 1.0f;          // seconds since the view changed
     Mode person = FirstPerson;   // the perspective view F4 returns to
     bool snapNext = true;
 
-    // Fraction of the remaining way to move this frame, for a speed `k` (1/s).
-    static float follow(float dt, float k) { return 1.0f - std::exp(-k * dt); }
-
-    // Top / Front / Side: looks at the middle of the scene from the view's direction, just
-    // far enough away that every corner of the scene (floor to 2 m, so she is in it too) fits
-    // in the picture.
+    // Top / Front / Side: the middle of the scene, seen from `height` metres away along the
+    // view's direction. The height makes the larger of the scene's width (over the window's
+    // aspect) and depth fill the 60 degree view: half the size / tan(30 degrees).
     void overview(const Scene& scene, float aspect, glm::vec3& wantPos, glm::vec3& wantTarget)
     {
         Bounds b = scene.bounds();
         const float wall = 0.5f;   // bounds() stop short of the walls; show the walls too
-        glm::vec3 lo(b.minX - wall, 0.0f, b.minZ - wall), hi(b.maxX + wall, 2.0f, b.maxZ + wall);
-        glm::vec3 centre = (lo + hi) * 0.5f;
+        float width = b.maxX - b.minX + 2.0f * wall, depth = b.maxZ - b.minZ + 2.0f * wall;
+        glm::vec3 centre((b.minX + b.maxX) * 0.5f, 0.0f, (b.minZ + b.maxZ) * 0.5f);
 
-        const float down = glm::radians(55.0f);   // Front / Side look down this steeply
-        glm::vec3 dir;
-        if (mode == Top) dir = glm::normalize(glm::vec3(0.0f, -1.0f, -0.02f));   // a hair off vertical: far side at the top
-        else if (mode == Front) dir = glm::vec3(0.0f, -std::sin(down), -std::cos(down));
-        else dir = glm::vec3(-std::cos(down), -std::sin(down), 0.0f);
-        glm::vec3 right = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)));
-        glm::vec3 up = glm::cross(right, dir);
-
-        float ty = std::tan(glm::radians(FOV) * 0.5f), tx = ty * aspect;
-        float d = 1.0f;
-        for (int i = 0; i < 8; i++)
+        glm::vec3 dir;         // the way the camera looks
+        float across, along;   // the scene's size across the picture and up the picture
+        if (mode == Top)
         {
-            glm::vec3 c((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
-            glm::vec3 q = c - centre;
-            float depth = glm::dot(q, dir);   // further than the centre = positive
-            d = glm::max(d, std::abs(glm::dot(q, right)) / tx - depth);
-            d = glm::max(d, std::abs(glm::dot(q, up)) / ty - depth);
+            dir = glm::normalize(glm::vec3(0.0f, -1.0f, -0.02f));   // a hair off vertical: the far side at the top
+            across = width; along = depth;
         }
-        d *= 1.06f;   // a small margin round the edges
-        wantPos = centre - dir * d;
+        else if (mode == Front)
+        {
+            dir = glm::normalize(glm::vec3(0.0f, -1.4f, -1.0f));    // from the front, looking down at 55 degrees
+            across = width; along = depth;
+        }
+        else
+        {
+            dir = glm::normalize(glm::vec3(-1.0f, -1.4f, 0.0f));    // from the side, looking down at 55 degrees
+            across = depth; along = width;
+        }
+        float halfView = std::tan(glm::radians(FOV * 0.5f));
+        float height = glm::max(across / aspect, along) * 0.5f / halfView;
+        if (mode != Top) height *= 1.2f;   // a slanted view needs a little more room
+        wantPos = centre - dir * (height * 1.1f);   // and a small margin
         wantTarget = centre;
     }
 
-    void thirdPerson(const Player& p, const Scene& scene, float dt, glm::vec3& wantPos, glm::vec3& wantTarget)
+    // Third person: behind, above and a little to the right of her head. Every point on the
+    // line from her head back to the camera spot (checked every 10 cm) must be inside the
+    // scene, at most 0.25 m past where her feet may go, and not in a wall; otherwise the next
+    // closer distance is tried.
+    void thirdPerson(const Player& p, const Scene& scene, glm::vec3& wantPos, glm::vec3& wantTarget)
     {
         glm::vec3 head = p.feet + glm::vec3(0.0f, Player::HEIGHT - 0.1f, 0.0f);
         glm::vec3 fwd = p.forward();
         glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
         glm::vec3 look = p.lookDir();
-        auto spot = [&](float d) { return head - fwd * d + right * SIDE * (d / BACK); };
-
-        // How far back the camera may be: walk back from her along the line to the camera and
-        // stop at the first wall, so it never ends up in the room on the other side of one.
-        // The camera may go closer to a wall than her feet may (0.25 m past the player's
-        // bounds), but not through it.
         Bounds b = scene.bounds();
+        const float slack = 0.25f;   // the camera may go a little closer to a wall than her feet
         auto open = [&](glm::vec3 c)
         {
-            const float slack = 0.25f;
-            return c.x >= b.minX - slack && c.x <= b.maxX + slack && c.z >= b.minZ - slack && c.z <= b.maxZ + slack
-                && scene.canStand(glm::clamp(c.x, b.minX, b.maxX), glm::clamp(c.z, b.minZ, b.maxZ));
+            bool inside = c.x >= b.minX - slack && c.x <= b.maxX + slack && c.z >= b.minZ - slack && c.z <= b.maxZ + slack;
+            return inside && scene.canStand(glm::clamp(c.x, b.minX, b.maxX), glm::clamp(c.z, b.minZ, b.maxZ));
         };
-        float allowed = CLOSEST;
-        while (allowed + 0.05f <= BACK && open(spot(allowed + 0.05f))) allowed += 0.05f;
-        // Pull in fast (a wall is there), back out slowly (no sudden jump when it is gone).
-        float k = allowed < distance ? 14.0f : 3.0f;
-        distance += (allowed - distance) * follow(dt, k);
-        distance = glm::min(distance, allowed + 0.15f);   // never far inside a wall
-        float d = distance;
+        auto lineOpen = [&](float dist)
+        {
+            for (float s = 0.1f; s <= dist; s += 0.1f)
+                if (!open(head - fwd * s)) return false;
+            return open(head - fwd * dist);
+        };
 
-        // Pulled in = higher up, looking down over her shoulder.
-        wantPos = spot(d) + glm::vec3(0.0f, UP + (BACK - d) * 0.5f, 0.0f);
-        wantPos.y -= look.y * d * 0.5f;                  // looking down raises the camera, looking up lowers it
-        wantPos.y = glm::clamp(wantPos.y, 0.4f, 2.8f);   // stay under the 3 m ceilings
-        // Aim past her head where she looks; the closer the camera is, the more it aims down
-        // at her chest instead, so she stays in the picture.
-        float t = (BACK - d) / (BACK - CLOSEST);
-        wantTarget = glm::mix(head + look * 3.0f, p.feet + glm::vec3(0.0f, 1.0f, 0.0f) + fwd * 0.8f, t);
+        const float distances[5] = { BACK, 1.8f, 1.4f, 1.0f, 0.6f };
+        float d = distances[4];
+        for (float tryD : distances)
+            if (lineOpen(tryD)) { d = tryD; break; }
+        // Closer = higher, looking down over her shoulder.
+        wantPos = head - fwd * d + right * SIDE * (d / BACK) + glm::vec3(0.0f, UP + (BACK - d) * 0.5f, 0.0f);
+        wantPos.x = glm::clamp(wantPos.x, b.minX - slack, b.maxX + slack);
+        wantPos.z = glm::clamp(wantPos.z, b.minZ - slack, b.maxZ + slack);
+        wantPos.y = glm::clamp(wantPos.y - look.y * d * 0.5f, 0.4f, 2.8f);   // looking down raises it; under the 3 m ceilings
+        // Look past her head where she looks; the closer the camera, the more it looks down at
+        // her chest instead, so she stays in the picture.
+        float closeness = (BACK - d) / (BACK - distances[4]);   // 0 = full distance, 1 = closest
+        wantTarget = glm::mix(head + look * 3.0f, p.feet + glm::vec3(0.0f, 1.0f, 0.0f) + fwd * 0.8f, closeness);
     }
 };

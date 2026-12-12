@@ -366,8 +366,9 @@ bool Scene2Morgue::blocked(float x, float z) const
 {
     for (const Placed& p : placed)
         if (footprint::blocks(p.matrix, p.model->boundsMin, p.model->boundsMax, x, z)) return true;
-    const float r = footprint::PLAYER_RADIUS;
-    return x < fridgeFront + r && z < fridgeSouth + r;   // the fridge, in the north-west corner
+    // The fridge, in the north-west corner: from the walls to its front (x) and south end (z).
+    footprint::FloorBox fridgeBox{ glm::vec2(X_MIN, Z_MIN), glm::vec2(fridgeFront - X_MIN, fridgeSouth - Z_MIN) };
+    return footprint::checkCollision(footprint::playerBox(x, z), fridgeBox);
 }
 
 Bounds Scene2Morgue::bounds() const
@@ -384,6 +385,11 @@ SceneLights Scene2Morgue::lights() const
     l.dirColor = glm::vec3(0.30f, 0.36f, 0.50f);
     l.pointPos = lamp.bulbPosition();                  // follows the lamp as it swings
     l.pointColor = LAMP_COLOR;
+    // Brighter and further-reaching than the defaults, so the lamp lights the whole room
+    // (learnopengl's attenuation table, the 50 m row).
+    l.pointLinear = 0.09f;
+    l.pointQuadratic = 0.032f;
+    l.pointStrength = 1.6f;
     return l;
 }
 
