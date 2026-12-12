@@ -1,24 +1,14 @@
 #pragma once
-// Model: loads a model file (.obj, .fbx, .gltf/.glb) with Assimp and turns it into Meshes (Member C).
-// Based on the Lab 4 model.h / learnopengl "Model" chapter, with fixes for downloaded models:
-//  - node transforms are applied, so multi-part FBX files come out assembled
-//  - textures embedded inside .fbx / .glb files are loaded
-//  - glTF-style "base color" textures are used when there is no diffuse texture
-//  - Windows (\) and absolute texture paths in the file are handled
-//  - a warning is printed for any part with no texture (untextured models don't count)
-//
-// Usage:
-//   Model table(PROJECT_ROOT "/assets/scene2/autopsy_table/table.fbx");
-//   glm::mat4 m = translate * rotate * scale * table.fitToHeight(0.9f);
-//   shader.setMat4("model", m);
-//   table.draw(shader.ID);
+// model/Model.h - Model: loads a model file (.obj, .fbx, .gltf/.glb) with Assimp into Meshes (Member C).
+// Based on the Lab 4 model.h / learnopengl "Model" chapter, plus fixes for downloaded models.
 
-#include "model/Mesh.h"
+#include "model/Mesh.h"   // Mesh, Vertex, Texture
 
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
 
+// Assimp's types, declared here so this header doesn't need Assimp (Model.cpp includes it).
 struct aiNode;
 struct aiScene;
 struct aiMesh;
@@ -26,12 +16,12 @@ struct aiMaterial;
 
 class Model {
 public:
-    std::vector<Mesh> meshes;
-    std::string path;
-    std::string directory;
+    std::vector<Mesh> meshes;         // the model's parts
+    std::string path;                 // the model file
+    std::string directory;            // its folder (textures are looked for there)
     glm::vec3 boundsMin, boundsMax;   // whole model, in its own space
 
-    explicit Model(const std::string& path);
+    explicit Model(const std::string& path);   // load the model file
 
     // Draws every mesh. program is the shader's GL id (shader.ID).
     void draw(unsigned int program) const;
@@ -52,12 +42,12 @@ public:
     // Same, but scales so the longest side is `length` metres.
     glm::mat4 fitToLength(float length) const;
 
-    glm::vec3 size() const { return boundsMax - boundsMin; }
+    glm::vec3 size() const { return boundsMax - boundsMin; }   // model size in file units
 
 private:
-    int texturedMeshes = 0;
+    int texturedMeshes = 0;   // how many parts have a texture (0 -> warning)
 
-    void loadModel();
+    void loadModel();                       // read the file with Assimp
     void processNode(const aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
     Mesh processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat4& transform, const std::string& name);
     std::vector<Texture> loadMaterialTextures(const aiMaterial* mat, int type, const std::string& typeName,

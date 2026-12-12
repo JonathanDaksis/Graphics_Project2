@@ -1,64 +1,68 @@
 #pragma once
-// The shared contract between Member A (engine), B (lighting + Scene 1) and C (models + Scene 2).
-// Everyone codes against this file. Change it only when all three agree; to add something,
-// add an optional field with a default value so nobody else's code breaks.
-//
-// World units: 1 unit = 1 metre, Y is up, the floor is at y = 0, "front" looks toward -Z.
+// Contract.h - the shared rules every scene follows: FrameContext, Interactable, SceneLights, Scene.
+// Used by all three members; change it only when all agree.
 
-#include <vector>
-#include <glm/glm.hpp>
+#include <vector>        // std::vector
+#include <glm/glm.hpp>   // vec3, mat4
 
-class Shader;   // Member B (src/render/)
+class Shader;   // Member B (src/render/) - declared here, defined in render/Shader.h
 
+// ---- FRAME CONTEXT ----
 // Filled by Member A every frame and passed to the current scene's update() and draw().
 struct FrameContext {
-    glm::mat4 view{1.0f}, projection{1.0f};
-    glm::vec3 camPos{0.0f}, camFront{0.0f, 0.0f, -1.0f};   // B's flashlight uses these
-    glm::vec3 playerPos{0.0f};
+    glm::mat4 view{1.0f}, projection{1.0f};                // camera matrices (view = where it is, projection = its lens)
+    glm::vec3 camPos{0.0f}, camFront{0.0f, 0.0f, -1.0f};   // camera position and direction; B's flashlight uses these
+    glm::vec3 playerPos{0.0f};                             // the player's feet
     float time = 0.0f, dt = 0.0f;                          // seconds since start, seconds since last frame
-    bool horror = false;                                   // H key, toggled by A
+    bool horror = false;                                   // horror mode: H key, toggled by A
 };
 
-// The inside of the room's walls (minus a small margin). A keeps the player inside it.
+// Bounds: the inside of the room's walls (minus a small margin). The player is kept inside it.
 struct Bounds { float minX, maxX, minZ, maxZ; };
 
+// ---- INTERACTABLE (an E object) ----
 // One per interactive object. Written by B (Scene 1) and C (Scene 2), driven by A:
 // on E, A checks range and angle, calls start(), flies the camera to the focus pose,
 // calls update(dt) every frame, and after `duration` seconds calls reset().
 class Interactable {
 public:
-    glm::vec3 position{0.0f};                       // object centre
-    float range = 2.0f;                             // metres
-    float maxAngleDeg = 30.0f;                      // degrees from the player's facing
-    glm::vec3 focusCamPos{0.0f}, focusCamTarget{0.0f};   // interaction camera pose
-    float duration = 3.0f;                          // seconds, then reset
+    // Interaction settings - these are DEFAULTS; each object sets its own in its scene.
+    glm::vec3 position{0.0f};                       // object centre (the E range is measured from here)
+    float range = 2.0f;                             // interaction range, metres: how close the player must be for E
+    float maxAngleDeg = 30.0f;                      // interaction angle, degrees: how directly the player must face it
+    glm::vec3 focusCamPos{0.0f}, focusCamTarget{0.0f};   // where the camera flies to, and looks at
+    float duration = 3.0f;                          // interaction duration: seconds the animation runs, then reset
 
-    virtual void start() = 0;
-    virtual void update(float dt) = 0;
+    virtual void start() = 0;                       // E pressed: begin the animation
+    virtual void update(float dt) = 0;              // every frame while it runs
     virtual void reset() = 0;                       // exact starting position, rotation, scale and colour
     virtual ~Interactable() = default;
 };
 
+// ---- SCENE LIGHTS ----
 // Light placement per scene. B's lighting code applies it; the spotlight is the
 // player's flashlight (camPos / camFront), so it isn't here.
 struct SceneLights {
-    glm::vec3 dirDirection, dirColor;   // moonlight
-    glm::vec3 pointPos,     pointColor; // the room's lamp
+    glm::vec3 dirDirection, dirColor;   // moonlight direction and colour
+    glm::vec3 pointPos,     pointColor; // the room's lamp: position and colour
     // Optional (defaults suit a small room like the Morgue):
     std::vector<glm::vec3> morePointPos;            // extra lamps, same colour (Scene 1's row of ceiling lamps)
+    // Lamp brightness / reach DEFAULTS (a scene can set its own in its lights(); the Morgue does).
     float pointLinear = 0.22f, pointQuadratic = 0.20f;   // attenuation: smaller = reaches further
-    float pointStrength = 1.2f;                     // diffuse = pointColor * pointStrength
+    float pointStrength = 1.2f;                     // lamp brightness: diffuse = pointColor * pointStrength
 };
 
+// ---- SCENE ----
+// What every scene must have. Scene 1 = scenes/scene1/Scene1Corridor.h, Scene 2 = scenes/scene2/Scene2Morgue.h / .cpp.
 class Scene {
 public:
     virtual void load() = 0;                          // load models and textures (GL context is ready)
-    virtual void update(const FrameContext& f) = 0;   // includes horror object motion
-    virtual void draw(Shader& s) = 0;                 // sets uModel and uTint per model
-    virtual Bounds bounds() const = 0;
-    virtual glm::vec3 spawnPoint() const = 0;
-    virtual SceneLights lights() const = 0;
-    virtual std::vector<Interactable*>& interactables() = 0;
+    virtual void update(const FrameContext& f) = 0;   // every frame; includes horror object motion
+    virtual void draw(Shader& s) = 0;                 // draw everything; sets the model matrix and tint per model
+    virtual Bounds bounds() const = 0;                // where the player may go (outer walls)
+    virtual glm::vec3 spawnPoint() const = 0;         // where the player starts in this scene
+    virtual SceneLights lights() const = 0;           // the scene's moonlight and lamps
+    virtual std::vector<Interactable*>& interactables() = 0;   // the scene's E objects
     // Optional: true if the player may stand at (x, z). For scenes with inner walls
     // (Scene 1's rooms and doorways); A should check it as well as bounds().
     virtual bool canStand(float x, float z) const { (void)x; (void)z; return true; }

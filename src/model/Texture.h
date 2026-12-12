@@ -1,10 +1,10 @@
 #pragma once
-// Texture loading for the whole game (Member C).
+// model/Texture.h - texture loading for the whole game (Member C). Code: Texture.cpp.
 // Every image is loaded once and cached by its path, so models and scenes can ask for
 // the same file many times for free.
 
 #include <string>
-#include <glm/glm.hpp>
+#include <glm/glm.hpp>   // vec3 (solid colours)
 
 // Loads an image file (png, jpg, tga, bmp...) into an OpenGL texture and returns its id.
 // repeat = true uses GL_REPEAT (floors, walls, most models); false uses GL_CLAMP_TO_EDGE.

@@ -4,8 +4,8 @@
 #ifndef MESH_H
 #define MESH_H
 
-#include <glad/glad.h>
-#include <glm/glm.hpp>
+#include <glad/glad.h>   // OpenGL functions
+#include <glm/glm.hpp>   // vec2, vec3
 
 #include <string>
 #include <vector>
@@ -18,32 +18,32 @@ namespace lab4 {
 // This struct's layout IS the vertex layout the GPU reads, so its field
 // order must match the glVertexAttribPointer calls in setupMesh() below.
 struct Vertex {
-    glm::vec3 Position;
-    glm::vec3 Normal;
-    glm::vec2 TexCoords;
+    glm::vec3 Position;    // attribute 0: position
+    glm::vec3 Normal;      // attribute 1: normal (which way the surface faces)
+    glm::vec2 TexCoords;   // attribute 2: texture coordinates
 };
 
 // One loaded texture. `path` is kept so Model can recognize "we already
 // loaded this exact file" and reuse it instead of loading it twice.
 struct Texture {
-    unsigned int id;
+    unsigned int id;   // OpenGL texture id
     std::string type; // "texture_diffuse" or "texture_specular"
-    std::string path;
+    std::string path;  // the file it came from
 };
 
 // A Mesh is one drawable piece of a model: its own vertices, indices, and
 // the textures that go with it. A Model is just a collection of these.
 class Mesh {
 public:
-    std::vector<Vertex>       vertices;
-    std::vector<unsigned int> indices;
-    std::vector<Texture>      textures;
-    unsigned int VAO;
+    std::vector<Vertex>       vertices;   // the mesh's vertices
+    std::vector<unsigned int> indices;    // which vertices make each triangle
+    std::vector<Texture>      textures;   // its textures
+    unsigned int VAO;                     // vertex array (remembers the vertex layout)
 
     Mesh(std::vector<Vertex> vertices, std::vector<unsigned int> indices, std::vector<Texture> textures)
         : vertices(std::move(vertices)), indices(std::move(indices)), textures(std::move(textures))
     {
-        setupMesh();
+        setupMesh();   // send everything to the GPU
     }
 
     // Binds this mesh's textures to texture units, then draws it.
@@ -52,33 +52,34 @@ public:
     // sampler2D uniforms (see model.frag).
     void Draw(Shader& shader)
     {
-        unsigned int diffuseNr = 1;
-        unsigned int specularNr = 1;
+        unsigned int diffuseNr = 1;    // counts diffuse textures: texture_diffuse1, 2, ...
+        unsigned int specularNr = 1;   // counts specular textures
 
-        for (unsigned int i = 0; i < textures.size(); i++)
+        for (unsigned int i = 0; i < textures.size(); i++)   // each texture
         {
             glActiveTexture(GL_TEXTURE0 + i); // activate texture unit i before binding
 
-            std::string number;
-            std::string name = textures[i].type;
+            std::string number;                    // its number in the uniform name
+            std::string name = textures[i].type;   // "texture_diffuse" or "texture_specular"
             if (name == "texture_diffuse")
                 number = std::to_string(diffuseNr++);
             else if (name == "texture_specular")
                 number = std::to_string(specularNr++);
 
-            shader.setInt(("material." + name + number), i);
-            glBindTexture(GL_TEXTURE_2D, textures[i].id);
+            shader.setInt(("material." + name + number), i);   // e.g. material.texture_diffuse1 = unit i
+            glBindTexture(GL_TEXTURE_2D, textures[i].id);      // put the texture on unit i
         }
         glActiveTexture(GL_TEXTURE0); // reset to a sane default for whatever draws next
 
-        glBindVertexArray(VAO);
-        glDrawElements(GL_TRIANGLES, (unsigned int)indices.size(), GL_UNSIGNED_INT, 0);
+        glBindVertexArray(VAO);                                                          // this mesh's vertices
+        glDrawElements(GL_TRIANGLES, (unsigned int)indices.size(), GL_UNSIGNED_INT, 0);  // draw its triangles
         glBindVertexArray(0);
     }
 
 private:
-    unsigned int VBO, EBO;
+    unsigned int VBO, EBO;   // vertex buffer, index buffer
 
+    // Create the GPU buffers and describe the vertex layout.
     void setupMesh()
     {
         glGenVertexArrays(1, &VAO);
@@ -88,10 +89,10 @@ private:
         glBindVertexArray(VAO);
 
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);   // vertices to the GPU
 
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);   // indices to the GPU
 
         // Because Vertex is a plain struct of 3 fields in order, we can use
         // offsetof() to find where each field starts, instead of hand-counting
