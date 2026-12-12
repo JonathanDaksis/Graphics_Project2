@@ -256,31 +256,55 @@ Play the game and tick each item. Anything unticked is the owner's job for Frida
 
 | Requirement | Owner | ✓ |
 |---|---|---|
-| Player model visible, moves with keyboard only | A | |
-| Movement is time-based | A | |
-| Cannot walk through walls in either scene | A + scene owner | |
-| First and third person work, upper body visible in third person | A | |
-| Top / Front / Side / Perspective buttons on screen, each frames the whole room | A | |
-| Player moves normally in every view, can return to normal navigation | A | |
-| E works only inside each object's range and angle | A | |
-| Camera flies to each object, then returns; object resets | A + scene owner | |
-| Scene switch with 1 / 2 at any time | A | |
-| Horror: camera shakes | A | |
-| Lighting in our own shaders | B | |
-| Directional, point and spot each clearly visible | B | |
-| Light keys / automatic light effect work | B | |
-| Horror: lights dim and flicker | B | |
-| Ward: 8+ unique textured models, realistic | B | |
-| Ward: 4 interactions, several animation types | B | |
-| Ward: objects move on their own in horror mode | B | |
-| Models loaded from files with textures | C | |
-| Morgue: 8+ unique textured models, none shared with Ward | C | |
-| Morgue: 4 interactions, several animation types | C | |
-| Morgue: objects move on their own in horror mode | C | |
-| 5 sound effects (bonus) | C | |
-| Clean build from a fresh clone, no compile errors | A | |
+| Player model visible, moves with keyboard only | A |✓ |
+| Movement is time-based | A |✓ |
+| Cannot walk through walls in either scene | A + scene owner |✓ |
+| First and third person work, upper body visible in third person | A |✓ |
+| Top / Front / Side / Perspective buttons on screen, each frames the whole room | A |✓ |
+| Player moves normally in every view, can return to normal navigation | A |✓ |
+| E works only inside each object's range and angle | A |✓ |
+| Camera flies to each object, then returns; object resets | A + scene owner |✓ |
+| Scene switch with 1 / 2 at any time | A |✓ |
+| Horror: camera shakes | A |✓ |
+| Lighting in our own shaders | B |✓ |
+| Directional, point and spot each clearly visible | B |✓ |
+| Light keys / automatic light effect work | B |✓ |
+| Horror: lights dim and flicker | B |✓ |
+| Ward: 8+ unique textured models, realistic | B |✓ |
+| Ward: 4 interactions, several animation types | B |✓ |
+| Ward: objects move on their own in horror mode | B |✓ |
+| Models loaded from files with textures | C |✓ |
+| Morgue: 8+ unique textured models, none shared with Ward | C |✓ |
+| Morgue: 4 interactions, several animation types | C |✓ |
+| Morgue: objects move on their own in horror mode | C |✓ |
+| 5 sound effects (bonus) | C |✓ |
+| Clean build from a fresh clone, no compile errors | A |✓ |
 
 ---
+
+### Plugging in Member B's part (for A's `main.cpp`)
+
+```cpp
+#include "render/Lights.h"
+#include "scenes/scene1/Scene1Corridor.h"   // Scene 1 (corridor, patient room, MRI room)
+
+Lights lights;                               // one for the whole game
+// key callback, on GLFW_PRESS:  lights.onKey(key);   // I / O / P / L
+// every frame, after shader.use() and the camera uniforms:
+//   lights.apply(shader, scene->lights(), frame, /*flashlight=*/ normal view only);
+//   scene->update(frame); scene->draw(shader);
+```
+
+- Also set `material.specularStrength` (0.3) and `material.shininess` (32) once.
+- Scene 1 has inner walls: check `scene->canStand(x, z)` as well as `bounds()` when moving the player (the Morgue returns true).
+- Scene 1's model loader includes Assimp headers, so the game target needs
+  `target_link_libraries(... assimp::assimp model_loader)` and `PROJECT_ROOT` like the sandboxes.
+- Scene 1's room doors open and close with E: when E finds no interactable in range and angle, call
+  `static_cast<Scene1Corridor*>(scene)->toggleNearestDoor(playerPos)` (or `dynamic_cast` it when on Scene 1).
+- Scene 1 sounds: `Scene1Sounds sounds; sounds.init(dir, scene1); sounds.update(scene1, playerPos, dt, horror);`
+- Morgue sounds: `Scene2Sounds sounds2; sounds2.init(dir, morgue.fridgeSoundPos(), morgue.lights().pointPos);`
+  then `sounds2.update(playerPos, morgue.lights().pointPos, dt, horror);`
+- Only update the shown scene's sounds; call `mute(dt)` every frame on the other one so it fades out.
 
 ## 6. Rules for working independently
 

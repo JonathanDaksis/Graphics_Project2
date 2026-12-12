@@ -44,6 +44,10 @@ public:
 struct SceneLights {
     glm::vec3 dirDirection, dirColor;   // moonlight
     glm::vec3 pointPos,     pointColor; // the room's lamp
+    // Optional (defaults suit a small room like the Morgue):
+    std::vector<glm::vec3> morePointPos;            // extra lamps, same colour (Scene 1's row of ceiling lamps)
+    float pointLinear = 0.22f, pointQuadratic = 0.20f;   // attenuation: smaller = reaches further
+    float pointStrength = 1.2f;                     // diffuse = pointColor * pointStrength
 };
 
 class Scene {
@@ -55,6 +59,12 @@ public:
     virtual glm::vec3 spawnPoint() const = 0;
     virtual SceneLights lights() const = 0;
     virtual std::vector<Interactable*>& interactables() = 0;
+    // Optional: true if the player may stand at (x, z). For scenes with inner walls
+    // (Scene 1's rooms and doorways); A should check it as well as bounds().
+    virtual bool canStand(float x, float z) const { (void)x; (void)z; return true; }
+    // Optional: true if furniture stands at (x, z), so the player may not walk there. Unlike
+    // canStand, the third-person camera may still float over it.
+    virtual bool blocked(float x, float z) const { (void)x; (void)z; return false; }
     virtual ~Scene() = default;
 };
 

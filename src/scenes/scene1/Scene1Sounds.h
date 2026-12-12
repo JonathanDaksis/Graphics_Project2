@@ -1,108 +1,78 @@
 #pragma once
-// Scene 1's looping sounds: the heart monitor (patient room) and the MRI machine (MRI room).
-// Member B. Uses miniaudio (external/miniaudio). Member C's Audio module can take this over.
+// Scene 1's looping sounds. Member B. Played by LoopingSounds (miniaudio).
 //
-// Volume rules, worked out every frame from where the player is:
-//   1. Distance: full volume next to the source, fading smoothly to silence at MAX_DIST.
+//   sound                      comes from               normal   horror
+//   heart_monitor.mp3          heart monitor            on       fades out
+//   heart_monitor_horror.mp3   heart monitor            -        on
+//   mri.mp3                    MRI machine              on       on
+//   mri_horror.flac            MRI machine              -        on (on top of mri.mp3)
+//   ambience_horror.mp3        everywhere (background)  -        on
+//
+// How loud a sound is heard, worked out every frame from where the player is:
+//   1. Distance: full volume next to the source, fading smoothly to silence at 12 m.
 //   2. Same room as the source: distance only.
-//      Anywhere else: also multiplied by how open that room's door is, so a closing door
-//      fades the sound out and a closed door makes it silent. From the other room the
+//      Anywhere else: also multiplied by how open the doors in between are, so a closing
+//      door fades the sound out and a closed door makes it silent. From the other room the
 //      sound passes through both rooms' doors.
-//   3. Changes are smoothed over a fraction of a second, so nothing clicks.
+//   3. Changes are smoothed over a fraction of a second, so nothing clicks; horror
+//      switches crossfade over about a second.
 
-#include "miniaudio.h"
 #include <glm/glm.hpp>
-#include <string>
-#include <iostream>
-#include <algorithm>
 #include <cstdlib>
+#include <iostream>
+#include <string>
 
+#include "audio/LoopingSounds.h"
 #include "scenes/scene1/Scene1Corridor.h"
 
 class Scene1Sounds
 {
 public:
-    static constexpr float MAX_DIST = 12.0f;       // metres: silent from here on
-    static constexpr float THROUGH_DOOR = 0.7f;    // an open doorway still muffles a little
+    static constexpr float THROUGH_DOOR = 0.7f;   // an open doorway still muffles a little
 
-    bool init(const std::string& soundDir, const Scene1Corridor& scene)
+    bool init(const std::string& dir, const Scene1Corridor& scene)
     {
-        if (ma_engine_init(nullptr, &engine) != MA_SUCCESS)
-        {
-            std::cerr << "[Sound] could not start the audio device; continuing without sound" << std::endl;
-            return false;
-        }
-        engineOk = true;
-        load(sources[0], soundDir + "/heart_monitor.mp3", scene.heartMonitorSound(), 0, 1.0f);
-        load(sources[1], soundDir + "/mri.mp3",           scene.mriSound(),          1, 0.8f);
+        if (!sounds.init()) return false;
+        glm::vec3 heart = scene.heartMonitorSound(), mri = scene.mriSound();
+        heartIdx = sounds.add(dir + "/heart_monitor.mp3",        1.0f, 0.0f, { heart });
+        sounds.add(dir + "/heart_monitor_horror.mp3",            0.0f, 1.0f, { heart });
+        mriIdx = sounds.add(dir + "/mri.mp3",                    0.8f, 0.8f, { mri });
+        sounds.add(dir + "/mri_horror.flac",                     0.0f, 1.0f, { mri });
+        sounds.add(dir + "/ambience_horror.mp3",                 0.0f, 0.6f);
         return true;
     }
 
-    void update(const Scene1Corridor& scene, glm::vec3 listener, float dt)
+    void update(const Scene1Corridor& scene, glm::vec3 listener, float dt, bool horror)
     {
-        if (!engineOk) return;
         int listenerRoom = scene.roomAt(listener);
-        for (Source& s : sources)
+        sounds.update(dt, horror, [&](glm::vec3 place)
         {
-            if (!s.ok) continue;
-
-            float d = glm::length(listener - s.pos);
-            float fade = std::max(0.0f, 1.0f - d / MAX_DIST);
-            float target = fade * fade;                       // rule 1 (squared: drops off faster near the end)
-            if (listenerRoom != s.room)                       // rule 2
+            float h = LoopingSounds::distanceFade(listener, place);       // rule 1
+            int room = scene.roomAt(place);
+            if (room != listenerRoom)                                     // rule 2
             {
-                // Out of the source's room: through its door...
-                target *= scene.doorOpenness(s.room) * THROUGH_DOOR;
-                // ...and if you are in the other room, through your own room's door too.
-                if (listenerRoom >= 0)
-                    target *= scene.doorOpenness(listenerRoom) * THROUGH_DOOR;
+                if (room >= 0)         h *= scene.doorOpenness(room) * THROUGH_DOOR;          // out through its door
+                if (listenerRoom >= 0) h *= scene.doorOpenness(listenerRoom) * THROUGH_DOOR;  // in through yours
             }
-            target *= s.gain;
+            return h;
+        });
 
-            s.volume += (target - s.volume) * std::min(1.0f, dt * 8.0f);   // rule 3
-            ma_sound_set_volume(&s.sound, s.volume);
-        }
-
-        // Set SOUND_DEBUG=1 to print the volumes once a second (handy to check the rules).
+        // Set SOUND_DEBUG=1 to print some volumes once a second (handy to check the rules).
         static bool debug = std::getenv("SOUND_DEBUG") != nullptr;
         debugTimer += dt;
         if (debug && debugTimer >= 1.0f)
         {
             debugTimer = 0.0f;
-            std::cout << "[Sound] room " << listenerRoom << "  heart monitor " << sources[0].volume
-                      << "  MRI " << sources[1].volume << std::endl;
+            std::cout << "[Sound] room " << listenerRoom << "  heart monitor " << sounds.volume(heartIdx)
+                      << "  MRI " << sounds.volume(mriIdx) << std::endl;
         }
     }
 
-    void shutdown()
-    {
-        for (Source& s : sources)
-            if (s.ok) ma_sound_uninit(&s.sound);
-        if (engineOk) ma_engine_uninit(&engine);
-        engineOk = false;
-    }
+    void mute(float dt) { sounds.mute(dt); }   // while the other scene is shown
+    void shutdown() { sounds.shutdown(); }
 
 private:
-    struct Source { ma_sound sound; glm::vec3 pos{ 0.0f }; int room = 0; float gain = 1.0f; float volume = 0.0f; bool ok = false; };
-
-    ma_engine engine;
-    bool engineOk = false;
-    Source sources[2];
+    LoopingSounds sounds;
+    int heartIdx = -1, mriIdx = -1;
     float debugTimer = 0.0f;
-
-    void load(Source& s, const std::string& file, glm::vec3 pos, int room, float gain)
-    {
-        // Stream from disk (no need to decode the whole file first), loop forever, and do our
-        // own volume maths instead of miniaudio's 3D sound.
-        if (ma_sound_init_from_file(&engine, file.c_str(), MA_SOUND_FLAG_STREAM, nullptr, nullptr, &s.sound) != MA_SUCCESS)
-        {
-            std::cerr << "[Sound] could not load " << file << std::endl;
-            return;
-        }
-        ma_sound_set_looping(&s.sound, MA_TRUE);
-        ma_sound_set_spatialization_enabled(&s.sound, MA_FALSE);
-        ma_sound_set_volume(&s.sound, 0.0f);
-        ma_sound_start(&s.sound);
-        s.pos = pos; s.room = room; s.gain = gain; s.ok = true;
-    }
 };

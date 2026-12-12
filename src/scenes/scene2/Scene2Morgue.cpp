@@ -1,6 +1,7 @@
 #include "scenes/scene2/Scene2Morgue.h"
 #include "model/Texture.h"
 #include "render/Shader.h"
+#include "core/Footprint.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -223,6 +224,8 @@ void Scene2Morgue::setUpFridge()
     const float southZ = pos.z + width / 2.0f;
     builtInBoxes.emplace_back(glm::vec3(X_MIN, 0.0f, southZ), glm::vec3(frontX + 0.05f, HEIGHT, southZ + WALL), 1.5f);
     builtInBoxes.emplace_back(glm::vec3(X_MIN, size.y, Z_MIN), glm::vec3(frontX, HEIGHT, southZ), 1.5f);
+    fridgeFront = frontX;   // for blocked(): the player stays out of the unit
+    fridgeSouth = southZ;
 
     // 5. The interactive cell: the door nearest chest height in the middle of the unit.
     const Mesh* door = nullptr;
@@ -358,6 +361,16 @@ void Scene2Morgue::update(const FrameContext& f)
     xray.horror(f.horror, f.time, f.dt);
 }
 
+// Furniture: the player may not walk into the placed models or the fridge unit (Member A).
+bool Scene2Morgue::blocked(float x, float z) const
+{
+    for (const Placed& p : placed)
+        if (footprint::blocks(p.matrix, p.model->boundsMin, p.model->boundsMax, x, z)) return true;
+    // The fridge, in the north-west corner: from the walls to its front (x) and south end (z).
+    footprint::FloorBox fridgeBox{ glm::vec2(X_MIN, Z_MIN), glm::vec2(fridgeFront - X_MIN, fridgeSouth - Z_MIN) };
+    return footprint::checkCollision(footprint::playerBox(x, z), fridgeBox);
+}
+
 Bounds Scene2Morgue::bounds() const
 {
     // Inside of the walls, minus 0.3 m so the player's body doesn't poke through them.
@@ -372,6 +385,11 @@ SceneLights Scene2Morgue::lights() const
     l.dirColor = glm::vec3(0.30f, 0.36f, 0.50f);
     l.pointPos = lamp.bulbPosition();                  // follows the lamp as it swings
     l.pointColor = LAMP_COLOR;
+    // Brighter and further-reaching than the defaults, so the lamp lights the whole room
+    // (learnopengl's attenuation table, the 50 m row).
+    l.pointLinear = 0.09f;
+    l.pointQuadratic = 0.032f;
+    l.pointStrength = 1.6f;
     return l;
 }
 

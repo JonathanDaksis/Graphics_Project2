@@ -47,4 +47,7 @@ assets/scene1/*
 !assets/scene1/.gitkeep
 
 # Raw sound downloads (cleaned copies go in assets/)
-Sounds/
+/Sounds/
+
+# Recorded video (large; upload it to Drive instead)
+video/

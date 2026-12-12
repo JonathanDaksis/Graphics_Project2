@@ -1,0 +1,236 @@
+# Demo script for hospital_record: the gameplay part of the submission video, in the order of
+# VIDEO_PLAN.md. Every key is pressed / held through the game's own input path.
+# Commands: see tools/record/DemoRecorder.h.
+
+# ---------------------------------------------------------------- description and aim
+section Scene 1 - Corridor, patient room, MRI room
+caption 7.5 A night-shift doctor explores the abandoned St. Agatha's Hospital.\NAim: explore both scenes, interact with what was left behind, and survive when the hospital turns.
+wait 3.0
+pitch 0
+
+# ---------------------------------------------------------------- 1. moving
+section 1  Moving - first person
+caption 5 W / S walk forward and back, A / D step sideways.\NMovement is time-based: the same speed at any frame rate.
+hold W 1.8
+hold S 0.8
+hold D 0.7
+hold A 0.7
+caption 4 The arrow keys turn and look around.
+hold LEFT 0.7
+hold RIGHT 0.7
+hold UP 0.35
+pitch 0
+
+# ---------------------------------------------------------------- 2. perspectives + collision
+section 2  Perspectives - F4
+caption 5 F4: third person. The camera floats behind her shoulder; her upper body is visible.
+press F4
+wait 0.8
+hold W 1.2
+hold RIGHT 0.5
+hold LEFT 0.5
+caption 5.5 Collision: she cannot leave the scene or walk through walls...
+walkto -8.4 1.5
+face 90
+hold W 1.6
+expect zmax 2.61 stopped by the south wall
+caption 4.5 ...or through furniture: the waiting chairs stop her.
+walkto -6.0 1.0
+face 90
+hold W 1.6
+expect zmax 2.05 stopped by the waiting chairs
+hold S 0.5
+face 0
+caption 3 F4 again: back to first person (the camera is her eyes).
+press F4
+wait 2.0
+
+# ---------------------------------------------------------------- 3. view buttons
+section 3  View buttons - Top / Front / Side / Perspective
+caption 5 The four buttons can be clicked with the mouse. Top: the whole scene from directly above.
+click 0
+wait 0.6
+caption 4 She still walks normally in every view.
+hold W 1.4
+hold LEFT 0.9
+hold W 0.9
+caption 3.5 Front: the scene from the front.
+click 1
+wait 0.5
+hold S 1.0
+caption 3.5 Side: the scene from the side.
+click 2
+wait 0.5
+hold W 1.0
+caption 4 The keys F1 / F2 / F3 select the same views.
+press F1
+wait 1.0
+press F2
+wait 1.0
+press F3
+wait 1.0
+caption 3 Perspective (F4): back to normal navigation.
+click 3
+wait 1.2
+
+# ---------------------------------------------------------------- 4. doors and interactions
+section 4  Doors and interactions - E
+caption 5 E next to a room door opens it.
+walkto -6.75 1.0
+face -90
+press E
+wait 1.2
+caption 6 Ceiling fan (rotation). In range and facing it, E starts it: the camera flies to the object.
+approach CeilingFan
+press E
+expect started CeilingFan E starts the ceiling fan
+waitint
+expect idle fan finished, reset, camera back
+caption 6 Heart monitor (colour change). Afterwards the object resets and the camera returns.
+approach HeartMonitor
+press E
+expect started HeartMonitor E starts the heart monitor
+waitint
+caption 6.5 Medical cart (translation + rotation): it rolls out from the wall, turns, and rolls back.
+approach MedicalCart
+press E
+expect started MedicalCart E starts the medical cart
+waitint
+walkto -6.75 1.0
+face -90
+caption 3 E closes the door again.
+press E
+wait 1.0
+caption 6 Wheelchair in the corridor (translation): it rolls down the corridor.
+approach Wheelchair
+press E
+expect started Wheelchair E starts the wheelchair
+waitint
+
+# ---------------------------------------------------------------- 5. lights
+section 5  Lights - I / O / P / L
+face 180
+caption 4.5 Three light types, all lit in the shaders. I: moonlight (directional).
+press I
+wait 1.5
+press I
+wait 0.5
+press I
+wait 0.5
+press I
+wait 0.8
+caption 4 O: the ceiling lamps (point lights).
+press O
+wait 1.5
+press O
+wait 0.5
+press O
+wait 0.5
+press O
+wait 0.8
+caption 4 P: the flashlight (spotlight).
+press P
+wait 1.5
+press P
+wait 0.5
+press P
+wait 0.5
+press P
+wait 0.8
+caption 5 L: an automatic light effect: the lamp colours drift by themselves.
+press L
+wait 5.0
+press L
+wait 0.8
+
+# ---------------------------------------------------------------- 6. switching scenes
+section 6  Switching scenes - 1 / 2
+caption 5.5 2: the morgue. 1 / 2 switch scenes at any time, in any order.
+press 2
+expect scene 2 key 2 opens the morgue
+wait 1.8
+press 1
+expect scene 1 key 1 returns to Scene 1
+wait 1.5
+press 2
+expect scene 2 key 2 again
+wait 1.5
+
+# ---------------------------------------------------------------- 7. morgue interactions
+section 7  Morgue - interactions
+caption 5 Out of range: E does nothing. Every object has its own range and viewing angle.
+walkto 2.0 0.4
+face 90
+press E
+expect idle out of range: nothing starts
+wait 0.6
+caption 5.5 X-ray viewer (colour change): it lights up and flickers red.
+approach MorgueXray
+press E
+expect started MorgueXray E starts the X-ray viewer
+waitint
+caption 4 Facing away from it, E does nothing.
+turn 180
+press E
+expect idle facing away: nothing starts
+wait 0.6
+caption 6 Body drawer (rotation + translation): the door swings open and the tray slides out.
+approach MorgueDrawer
+press E
+expect started MorgueDrawer E starts the body drawer
+waitint
+caption 5.5 Covered body (scaling): it breathes under the sheet.
+approach MorgueBody 0.4
+press E
+expect started MorgueBody E starts the covered body
+waitint
+caption 6 Hanging lamp (rotation): it swings over the table.
+approach MorgueLamp
+press E
+expect started MorgueLamp E starts the hanging lamp
+waitint
+
+# ---------------------------------------------------------------- 8. horror
+section 8  Horror mode - H
+caption 6.5 H: horror mode. The camera shakes, the lights dim and flicker, objects move on their own.
+press H
+wait 1.5
+hold LEFT 2.2
+wait 1.0
+caption 5.5 Sounds (bonus): fridge hum and banging, buzzing lights, horror ambience.
+hold RIGHT 1.6
+press F4
+wait 1.5
+hold W 1.0
+caption 6 1: Scene 1 in horror. Lamps swing, the fan races, the monitor flashes, doors slam, the wheelchair races.
+press 1
+wait 2.5
+walkto -6.75 1.0
+face -90
+walkto -6.75 -1.4
+expect room 0 in the patient room during horror
+facepoint -5.0 -4.4
+wait 5.0
+hold LEFT 1.6
+wait 3.0
+walkto -6.75 1.0
+walkto 0.0 1.0
+face -90
+walkto 0.0 -1.4
+expect room 1 in the MRI room during horror
+facepoint 1.0 -2.7
+wait 6.0
+walkto 0.0 1.0
+face 180
+wait 1.0
+click 0
+wait 3.0
+click 1
+wait 3.0
+click 3
+wait 1.0
+press H
+wait 2.5
+press F4
+wait 1.0
+end

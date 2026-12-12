@@ -80,13 +80,13 @@ add_executable(b_sandbox
 
 target_include_directories(b_sandbox PRIVATE
   src
-  sandbox   # for lab4/model.h, the stand-in model loader
   external/glad/include
   external/miniaudio
   external/stb
 )
 
-target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp)
+# model_loader: Scene 1's lab4 loader takes stb_image from it (compiled once, in Texture.cpp).
+target_link_libraries(b_sandbox PRIVATE glfw glm_headers assimp::assimp model_loader)
 
 # Lets the code find shaders/ and assets/ no matter which folder it runs from.
 target_compile_definitions(b_sandbox PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
@@ -157,7 +157,9 @@ target_compile_definitions(scene2 PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 add_executable(c_scene
   sandbox/c_scene.cpp
   external/glad/src/glad.c
+  external/miniaudio/miniaudio.c   # sound (Scene2Sounds)
 )
+target_include_directories(c_scene PRIVATE external/miniaudio)
 target_link_libraries(c_scene PRIVATE glfw glm_headers scene2)
 target_compile_definitions(c_scene PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 if(MINGW)
@@ -170,3 +172,26 @@ elseif(APPLE)
 else()
   target_link_libraries(c_scene PRIVATE GL dl pthread)
 endif()
+
+# ---- The game (Member A): both scenes, player, cameras, interactions ----
+add_executable(hospital
+  src/main.cpp
+  external/glad/src/glad.c
+  external/miniaudio/miniaudio.c   # sound
+)
+target_include_directories(hospital PRIVATE src external/glad/include external/miniaudio external/stb)
+target_link_libraries(hospital PRIVATE glfw glm_headers scene2 model_loader assimp::assimp)
+target_compile_definitions(hospital PRIVATE PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+if(MINGW)
+  target_link_options(hospital PRIVATE -static)
+endif()
+if(WIN32)
+  target_link_libraries(hospital PRIVATE opengl32)
+elseif(APPLE)
+  target_link_libraries(hospital PRIVATE "-framework OpenGL")
+else()
+  target_link_libraries(hospital PRIVATE GL dl pthread)
+endif()
+
+# Optional recording tool (tools/record/): not part of the game; skipped if the folder is absent.
+include(${CMAKE_SOURCE_DIR}/tools/record/record.cmake OPTIONAL)
