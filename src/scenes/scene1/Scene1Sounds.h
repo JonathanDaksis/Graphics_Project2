@@ -1,65 +1,54 @@
 #pragma once
-// Scene 1's looping sounds. Member B. Played by LoopingSounds (miniaudio).
-//
-//   sound                      comes from               normal   horror
-//   heart_monitor.mp3          heart monitor            on       fades out
-//   heart_monitor_horror.mp3   heart monitor            -        on
-//   mri.mp3                    MRI machine              on       on
-//   mri_horror.flac            MRI machine              -        on (on top of mri.mp3)
-//   ambience_horror.mp3        everywhere (background)  -        on
-//
-// How loud a sound is heard, worked out every frame from where the player is:
-//   1. Distance: full volume next to the source, fading smoothly to silence at 12 m.
-//   2. Same room as the source: distance only.
-//      Anywhere else: also multiplied by how open the doors in between are, so a closing
-//      door fades the sound out and a closed door makes it silent. From the other room the
-//      sound passes through both rooms' doors.
-//   3. Changes are smoothed over a fraction of a second, so nothing clicks; horror
-//      switches crossfade over about a second.
+// scenes/scene1/Scene1Sounds.h - Scene 1's looping sounds: which play, how loud, from where (Member B).
+// Files: assets/scene1/sounds/. Played by audio/LoopingSounds.h.
 
-#include <glm/glm.hpp>
-#include <cstdlib>
-#include <iostream>
+#include <glm/glm.hpp>                     // vec3 (sound positions)
+#include <cstdlib>                         // std::getenv (SOUND_DEBUG)
+#include <iostream>                        // debug prints
 #include <string>
 
-#include "audio/LoopingSounds.h"
-#include "scenes/scene1/Scene1Corridor.h"
+#include "audio/LoopingSounds.h"           // plays the sounds
+#include "scenes/scene1/Scene1Corridor.h"  // rooms and doors (for the volume rules)
 
 class Scene1Sounds
 {
 public:
     static constexpr float THROUGH_DOOR = 0.7f;   // an open doorway still muffles a little
 
+    // ---- SCENE 1 SOUND LIST ----
+    // Each line: add(file, volume when normal, volume in horror, { where it comes from }).
+    // No position = heard everywhere at the same volume (background).
     bool init(const std::string& dir, const Scene1Corridor& scene)
     {
-        if (!sounds.init()) return false;
-        glm::vec3 heart = scene.heartMonitorSound(), mri = scene.mriSound();
-        heartIdx = sounds.add(dir + "/heart_monitor.mp3",        1.0f, 0.0f, { heart });
-        sounds.add(dir + "/heart_monitor_horror.mp3",            0.0f, 1.0f, { heart });
-        mriIdx = sounds.add(dir + "/mri.mp3",                    0.8f, 0.8f, { mri });
-        sounds.add(dir + "/mri_horror.flac",                     0.0f, 1.0f, { mri });
-        sounds.add(dir + "/ambience_horror.mp3",                 0.0f, 0.6f);
+        if (!sounds.init()) return false;                                     // no audio device: no sounds
+        glm::vec3 heart = scene.heartMonitorSound(), mri = scene.mriSound();   // where the monitor and the MRI are
+        heartIdx = sounds.add(dir + "/heart_monitor.mp3",        1.0f, 0.0f, { heart });   // heart monitor beep (normal only)
+        sounds.add(dir + "/heart_monitor_horror.mp3",            0.0f, 1.0f, { heart });   // heart monitor horror sound
+        mriIdx = sounds.add(dir + "/mri.mp3",                    0.8f, 0.8f, { mri });     // MRI hum (always)
+        sounds.add(dir + "/mri_horror.flac",                     0.0f, 1.0f, { mri });     // MRI horror sound
+        sounds.add(dir + "/ambience_horror.mp3",                 0.0f, 0.6f);              // horror background (everywhere)
         return true;
     }
 
+    // ---- SCENE 1 SOUND VOLUME RULES (called every frame; listener = the player's position) ----
     void update(const Scene1Corridor& scene, glm::vec3 listener, float dt, bool horror)
     {
-        int listenerRoom = scene.roomAt(listener);
-        sounds.update(dt, horror, [&](glm::vec3 place)
+        int listenerRoom = scene.roomAt(listener);                        // the room the player is in (-1 = corridor)
+        sounds.update(dt, horror, [&](glm::vec3 place)                     // how well a sound at `place` is heard:
         {
             float h = LoopingSounds::distanceFade(listener, place);       // rule 1
-            int room = scene.roomAt(place);
+            int room = scene.roomAt(place);                               // the room the sound is in
             if (room != listenerRoom)                                     // rule 2
             {
                 if (room >= 0)         h *= scene.doorOpenness(room) * THROUGH_DOOR;          // out through its door
                 if (listenerRoom >= 0) h *= scene.doorOpenness(listenerRoom) * THROUGH_DOOR;  // in through yours
             }
-            return h;
+            return h;                                                     // 0 = silent, 1 = full
         });
 
         // Set SOUND_DEBUG=1 to print some volumes once a second (handy to check the rules).
         static bool debug = std::getenv("SOUND_DEBUG") != nullptr;
-        debugTimer += dt;
+        debugTimer += dt;                                                 // seconds since the last print
         if (debug && debugTimer >= 1.0f)
         {
             debugTimer = 0.0f;
@@ -69,10 +58,10 @@ public:
     }
 
     void mute(float dt) { sounds.mute(dt); }   // while the other scene is shown
-    void shutdown() { sounds.shutdown(); }
+    void shutdown() { sounds.shutdown(); }     // stop and free the sounds
 
 private:
-    LoopingSounds sounds;
-    int heartIdx = -1, mriIdx = -1;
-    float debugTimer = 0.0f;
+    LoopingSounds sounds;                      // the sound player
+    int heartIdx = -1, mriIdx = -1;   // which entries of `sounds` are the heart monitor and the MRI (for the debug print)
+    float debugTimer = 0.0f;                   // for the once-a-second debug print
 };

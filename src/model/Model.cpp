@@ -1,17 +1,18 @@
+// model/Model.cpp - loads a model file with Assimp and turns it into Meshes (Member C). Declared in Model.h.
 #include "model/Model.h"
-#include "model/Texture.h"
+#include "model/Texture.h"                // loadTexture, solidColorTexture
 
-#include <assimp/Importer.hpp>
+#include <assimp/Importer.hpp>            // Assimp: reads model files
 #include <assimp/scene.h>
-#include <assimp/postprocess.h>
-#include <glm/gtc/matrix_transform.hpp>
+#include <assimp/postprocess.h>           // aiProcess_... import options
+#include <glm/gtc/matrix_transform.hpp>   // glm::scale, glm::translate
 
-#include <algorithm>
-#include <cfloat>
-#include <filesystem>
-#include <iostream>
+#include <algorithm>                      // std::max, std::replace
+#include <cfloat>                         // FLT_MAX
+#include <filesystem>                     // folders and file names
+#include <iostream>                       // messages
 
-namespace fs = std::filesystem;
+namespace fs = std::filesystem;           // short name
 
 // Assimp matrices are row-major, GLM's are column-major, so the rows become columns.
 static glm::mat4 toGlm(const aiMatrix4x4& m)
@@ -22,44 +23,50 @@ static glm::mat4 toGlm(const aiMatrix4x4& m)
                      m.a4, m.b4, m.c4, m.d4);
 }
 
+// Load the model file.
 Model::Model(const std::string& path) : path(path)
 {
     loadModel();
 }
 
+// Draw every part.
 void Model::draw(unsigned int program) const
 {
     for (const Mesh& mesh : meshes)
         mesh.draw(program);
 }
 
+// Draw only the parts whose name contains `part` (or all others, if exclude).
 void Model::drawPart(unsigned int program, const std::string& part, bool exclude) const
 {
     for (const Mesh& mesh : meshes)
     {
-        bool matches = mesh.name.find(part) != std::string::npos;
+        bool matches = mesh.name.find(part) != std::string::npos;   // the part's name contains `part`?
         if (matches != exclude)
             mesh.draw(program);
     }
 }
 
+// Scale the model to `height` metres tall, with its bottom centre at the origin.
 glm::mat4 Model::fitToHeight(float height) const
 {
-    glm::vec3 s = size();
-    float scale = s.y > 1e-6f ? height / s.y : 1.0f;
+    glm::vec3 s = size();                                       // size in file units
+    float scale = s.y > 1e-6f ? height / s.y : 1.0f;            // file units -> metres
     glm::vec3 bottomCentre((boundsMin.x + boundsMax.x) * 0.5f, boundsMin.y, (boundsMin.z + boundsMax.z) * 0.5f);
     return glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * glm::translate(glm::mat4(1.0f), -bottomCentre);
 }
 
+// Scale the model so its longest side is `length` metres, bottom centre at the origin.
 glm::mat4 Model::fitToLength(float length) const
 {
     glm::vec3 s = size();
-    float longest = std::max({ s.x, s.y, s.z });
+    float longest = std::max({ s.x, s.y, s.z });                // its longest side
     float scale = longest > 1e-6f ? length / longest : 1.0f;
     glm::vec3 bottomCentre((boundsMin.x + boundsMax.x) * 0.5f, boundsMin.y, (boundsMin.z + boundsMax.z) * 0.5f);
     return glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * glm::translate(glm::mat4(1.0f), -bottomCentre);
 }
 
+// Read the model file and build its meshes.
 void Model::loadModel()
 {
     Assimp::Importer importer;
@@ -70,18 +77,18 @@ void Model::loadModel()
     const aiScene* scene = importer.ReadFile(path,
         aiProcess_Triangulate | aiProcess_FlipUVs | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices);
 
-    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
+    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)   // the file could not be read
     {
         std::cerr << "ERROR::ASSIMP:: " << path << ": " << importer.GetErrorString() << std::endl;
         return;
     }
-    directory = fs::path(path).parent_path().string();
+    directory = fs::path(path).parent_path().string();          // the model's folder
 
-    processNode(scene->mRootNode, scene, glm::mat4(1.0f));
+    processNode(scene->mRootNode, scene, glm::mat4(1.0f));      // load every part, from the root down
 
-    boundsMin = glm::vec3(FLT_MAX);
+    boundsMin = glm::vec3(FLT_MAX);                              // the whole model's box
     boundsMax = glm::vec3(-FLT_MAX);
-    for (const Mesh& mesh : meshes)
+    for (const Mesh& mesh : meshes)                              // around every part's box
     {
         boundsMin = glm::min(boundsMin, mesh.boundsMin);
         boundsMax = glm::max(boundsMax, mesh.boundsMax);
@@ -99,41 +106,42 @@ void Model::loadModel()
 // into the vertices, so every mesh comes out where the artist put it.
 void Model::processNode(const aiNode* node, const aiScene* scene, const glm::mat4& parentTransform)
 {
-    glm::mat4 transform = parentTransform * toGlm(node->mTransformation);
+    glm::mat4 transform = parentTransform * toGlm(node->mTransformation);   // this node's place in the model
 
-    for (unsigned int i = 0; i < node->mNumMeshes; i++)
+    for (unsigned int i = 0; i < node->mNumMeshes; i++)          // its meshes
     {
         const aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
         meshes.push_back(processMesh(mesh, scene, transform, node->mName.C_Str()));
     }
-    for (unsigned int i = 0; i < node->mNumChildren; i++)
+    for (unsigned int i = 0; i < node->mNumChildren; i++)        // then its children
         processNode(node->mChildren[i], scene, transform);
 }
 
+// Turn one Assimp mesh into our Mesh: vertices, triangles, textures.
 Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat4& transform, const std::string& name)
 {
-    std::vector<Vertex> vertices;
-    std::vector<unsigned int> indices;
-    std::vector<Texture> textures;
+    std::vector<Vertex> vertices;          // the mesh's vertices
+    std::vector<unsigned int> indices;     // its triangles
+    std::vector<Texture> textures;         // its textures
 
     // Normals must use the inverse transpose, or a non-uniform scale bends them.
     glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(transform)));
 
     vertices.reserve(mesh->mNumVertices);
-    for (unsigned int i = 0; i < mesh->mNumVertices; i++)
+    for (unsigned int i = 0; i < mesh->mNumVertices; i++)       // each vertex
     {
         Vertex vertex;
         glm::vec3 p(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
-        vertex.Position = glm::vec3(transform * glm::vec4(p, 1.0f));
+        vertex.Position = glm::vec3(transform * glm::vec4(p, 1.0f));   // position, with the node's transform
 
         if (mesh->HasNormals())
         {
             glm::vec3 n(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
-            n = normalMatrix * n;
+            n = normalMatrix * n;                                // normal, turned by the normal matrix
             vertex.Normal = glm::length(n) > 1e-8f ? glm::normalize(n) : glm::vec3(0.0f, 1.0f, 0.0f);
         }
         else
-            vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);         // no normal: pointing up
 
         // Assimp supports up to 8 sets of texture coordinates per vertex; we use the first.
         if (mesh->mTextureCoords[0])
@@ -149,7 +157,7 @@ Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat
     for (unsigned int i = 0; i < mesh->mNumFaces; i++)
     {
         const aiFace& face = mesh->mFaces[i];
-        if (face.mNumIndices != 3) continue;
+        if (face.mNumIndices != 3) continue;                     // not a triangle: skip
         for (unsigned int j = 0; j < 3; j++)
             indices.push_back(face.mIndices[j]);
     }
@@ -157,7 +165,7 @@ Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat
     // mMaterialIndex is unsigned, so check it against the material count instead of >= 0.
     if (mesh->mMaterialIndex < scene->mNumMaterials)
     {
-        const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
+        const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];   // the mesh's material
 
         std::vector<Texture> diffuseMaps = loadMaterialTextures(material, aiTextureType_DIFFUSE, "texture_diffuse", scene);
         // Models converted from glTF keep their colour map as "base color" instead of "diffuse".
@@ -165,11 +173,11 @@ Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat
             diffuseMaps = loadMaterialTextures(material, aiTextureType_BASE_COLOR, "texture_diffuse", scene);
 
         if (!diffuseMaps.empty())
-            texturedMeshes++;
+            texturedMeshes++;                                    // count textured parts
         else
         {
             // No texture: draw the part in its material colour (e.g. plain metal), and say so.
-            aiColor4D c(0.8f, 0.8f, 0.8f, 1.0f);
+            aiColor4D c(0.8f, 0.8f, 0.8f, 1.0f);                // light grey if it has no colour
             if (material->Get(AI_MATKEY_BASE_COLOR, c) != AI_SUCCESS)
                 material->Get(AI_MATKEY_COLOR_DIFFUSE, c);
             diffuseMaps.push_back({ solidColorTexture(glm::vec3(c.r, c.g, c.b)), "texture_diffuse", "#material-colour" });
@@ -177,6 +185,7 @@ Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat
         }
         textures.insert(textures.end(), diffuseMaps.begin(), diffuseMaps.end());
 
+        // specular (shine) textures, if the file has any
         std::vector<Texture> specularMaps = loadMaterialTextures(material, aiTextureType_SPECULAR, "texture_specular", scene);
         textures.insert(textures.end(), specularMaps.begin(), specularMaps.end());
     }
@@ -184,18 +193,19 @@ Mesh Model::processMesh(const aiMesh* mesh, const aiScene* scene, const glm::mat
     return Mesh(std::move(vertices), std::move(indices), std::move(textures), name);
 }
 
+// Load a material's textures of one type (diffuse, base colour, specular).
 std::vector<Texture> Model::loadMaterialTextures(const aiMaterial* mat, int type, const std::string& typeName,
                                                  const aiScene* scene)
 {
     std::vector<Texture> textures;
     aiTextureType textureType = (aiTextureType)type;
-    for (unsigned int i = 0; i < mat->GetTextureCount(textureType); i++)
+    for (unsigned int i = 0; i < mat->GetTextureCount(textureType); i++)   // each texture of this type
     {
         aiString str;
-        mat->GetTexture(textureType, i, &str);
+        mat->GetTexture(textureType, i, &str);                   // its name in the file
 
-        unsigned int id = loadOneTexture(str.C_Str(), scene);
-        if (id != 0)
+        unsigned int id = loadOneTexture(str.C_Str(), scene);    // find and load it
+        if (id != 0)                                             // found
             textures.push_back({ id, typeName, str.C_Str() });
     }
     return textures;
@@ -209,14 +219,14 @@ unsigned int Model::loadOneTexture(const std::string& fileInModel, const aiScene
     //    original file name. GetEmbeddedTexture handles both.
     if (const aiTexture* embedded = scene->GetEmbeddedTexture(fileInModel.c_str()))
     {
-        std::string key = path + "|" + fileInModel;
+        std::string key = path + "|" + fileInModel;              // cache key: model + texture name
         if (embedded->mHeight == 0)   // compressed (png/jpg bytes), mWidth = byte count
             return loadTextureFromMemory(reinterpret_cast<const unsigned char*>(embedded->pcData),
                                          (int)embedded->mWidth, key);
 
         // Uncompressed: mWidth x mHeight texels stored as BGRA.
         std::vector<unsigned char> rgba(embedded->mWidth * embedded->mHeight * 4);
-        for (unsigned int t = 0; t < embedded->mWidth * embedded->mHeight; t++)
+        for (unsigned int t = 0; t < embedded->mWidth * embedded->mHeight; t++)   // copy each texel as RGBA
         {
             const aiTexel& texel = embedded->pcData[t];
             rgba[t * 4 + 0] = texel.r;
@@ -231,10 +241,10 @@ unsigned int Model::loadOneTexture(const std::string& fileInModel, const aiScene
     //    Windows paths ("textures\wood.png") or absolute ones ("C:\Users\artist\wood.png"),
     //    so try the path as written, then just the file name, then a textures/ folder.
     std::string cleaned = fileInModel;
-    std::replace(cleaned.begin(), cleaned.end(), '\\', '/');
-    std::string fileName = fs::path(cleaned).filename().string();
+    std::replace(cleaned.begin(), cleaned.end(), '\\', '/');      // Windows \ -> /
+    std::string fileName = fs::path(cleaned).filename().string();   // just the file name
 
-    const std::string candidates[] = {
+    const std::string candidates[] = {                            // places to look, in order
         directory + "/" + cleaned,
         directory + "/" + fileName,
         directory + "/textures/" + fileName,
@@ -243,7 +253,7 @@ unsigned int Model::loadOneTexture(const std::string& fileInModel, const aiScene
     for (const std::string& candidate : candidates)
     {
         std::error_code ec;
-        if (fs::exists(candidate, ec))
+        if (fs::exists(candidate, ec))                           // found it
             return loadTexture(candidate);
     }
 
