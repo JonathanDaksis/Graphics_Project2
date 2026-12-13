@@ -41,10 +41,9 @@ sandbox/assets/
 # Raw model downloads (huge; the cleaned-up copies go in assets/)
 Objects/
 
-# Prepared Scene 1 models: not in git (office chair license forbids redistribution;
-# ~49 MB). Shared separately; see MEMBER_B_PLAN.md.
-assets/scene1/*
-!assets/scene1/.gitkeep
+# Not in git: the office chair license forbids redistribution (the repo is public).
+# Share it separately; see MEMBER_B_PLAN.md.
+assets/scene1/office_chair/
 
 # Raw sound downloads (cleaned copies go in assets/)
 /Sounds/

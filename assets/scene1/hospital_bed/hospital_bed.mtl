@@ -1,0 +1,7 @@
+newmtl frame
+Kd 1 1 1
+map_Kd Diffuse.png
+
+newmtl fabric
+Kd 1 1 1
+map_Kd White_Textured_Diffuse.png
