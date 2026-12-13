@@ -1,0 +1,113 @@
+# 3ds Max Wavefront OBJ Exporter v0.97b
+
+newmtl control_metal
+	Ns 65.000000
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.720000 0.720000 0.720000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\control-metal_color.jpg
+	map_Kd maps\control-metal_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\control-metal_bump.jpg
+	bump maps\control-metal_bump.jpg
+
+newmtl control_plastic
+	Ns 25.000000
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.031373 0.031373 0.031373
+	Ks 0.270000 0.270000 0.270000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\control-plastic_color.jpg
+	map_Kd maps\control-plastic_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\control-plastic_bump.jpg
+	bump maps\control-plastic_bump.jpg
+
+newmtl wheels_plastic
+	Ns 25.000000
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.031373 0.031373 0.031373
+	Ks 0.270000 0.270000 0.270000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\wheels-plastic_color.jpg
+	map_Kd maps\wheels-plastic_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\wheels-plastic_bump.jpg
+	bump maps\wheels-plastic_bump.jpg
+
+newmtl wheels_metal
+	Ns 65.000000
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.720000 0.720000 0.720000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\wheels-metal_color.jpg
+	map_Kd maps\wheels-metal_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\wheels-metal_bump.jpg
+	bump maps\wheels-metal_bump.jpg
+
+newmtl legs
+	Ns 9.999999
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.000000 0.000000 0.000000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\legs_color.jpg
+	map_Kd maps\legs_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\legs_bump.jpg
+	bump maps\legs_bump.jpg
+
+newmtl knob
+	Ns 9.999999
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.000000 0.000000 0.000000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\knob_color.jpg
+	map_Kd maps\knob_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\knob_bump.jpg
+	bump maps\knob_bump.jpg
+
+newmtl shell
+	Ns 9.999999
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.000000 0.000000 0.000000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\shell_color.jpg
+	map_Kd maps\shell_color.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\shell_bump.jpg
+	bump maps\shell_bump.jpg
+
+newmtl seatcushion
+	Ns 9.999999
+	Ni 1.500000
+	Ka 0.000000 0.000000 0.000000
+	Kd 0.588235 0.588235 0.588235
+	Ks 0.000000 0.000000 0.000000
+	Ke 0.000000 0.000000 0.000000
+	map_Ka maps\seatcushion_color01.jpg
+	map_Kd maps\seatcushion_color01.jpg
+        map_Ks maps\control-metal_specular.jpg
+        map_Ns maps\control-metal_specular.jpg
+	map_bump maps\seatcushion_bump.jpg
+	bump maps\seatcushion_bump.jpg
